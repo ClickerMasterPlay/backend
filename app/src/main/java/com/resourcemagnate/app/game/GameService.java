@@ -167,8 +167,10 @@ public class GameService {
             rewardPerClick = 0.0;
         }
 
-        // Награда за пачку кликов
-        long clickCredits = (long) Math.ceil(request.clicks() * rewardPerClick);
+        // Награда за пачку кликов — только от эффективного урона.
+        long clickCredits = (long) Math.ceil(
+                (double) effectiveDamage / destroyedBlockType.getMaxHp() * rewardPerClick
+        );
 
         if (damage < remainingHp) {
             currentBlock.setCurrentHp((int) (remainingHp - damage));
@@ -205,15 +207,10 @@ public class GameService {
         }
 
         // Блок уничтожен: начисляем награду за клики ЭТОЙ пачки + награду за уничтожение блока
-        long creditsReward = destroyedBlockType.getRewardCredits() == null
-                ? 0L
-                : destroyedBlockType.getRewardCredits();
-
-        if (creditsReward < 0) {
-            throw new IllegalStateException("Negative block credit reward");
-        }
-
-        long totalCredits = clickCredits + creditsReward;
+        // Блок уничтожен: начисляем награду за клики ЭТОЙ пачки (на основе effectiveDamage).
+        // Дополнительный бонус за.destroyedBlock не добавляется отдельно —RewardCredits
+        // распределяются proportionally по кликам, поэтому double-counting не происходит.
+        long totalCredits = clickCredits;
 
         economyService.creditCredits(progress, totalCredits);
 

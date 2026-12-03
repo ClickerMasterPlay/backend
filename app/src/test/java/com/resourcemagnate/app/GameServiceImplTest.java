@@ -259,24 +259,23 @@ class GameServiceImplTest {
         ClickBatchResponse response = gameService.processClickBatch(userId, request);
 
         assertTrue(response.destroyed());
-        // clickCredits: base=1.0, clickPower=1.0, tool=1.0 -> 1.0 per click
-        // 10 clicks * 1.0 = 10
-        // destroy reward = 10
-        // total = 20
-        assertEquals(20L, response.rewards().credits());
+        // clickCredits: effective damage = 10 HP, rewardPerClick = 1.0 per HP
+        // 10 credits for the effective damage (no overkill bonus)
+        // destroy reward is not added separately (single semantics)
+        assertEquals(10L, response.rewards().credits());
         assertEquals(2L, response.rewards().resources().get("stone"));
-        assertEquals(120L, response.balance().credits());
+        assertEquals(110L, response.balance().credits());
         assertEquals(2L, response.balance().resources().get("stone"));
         verify(progressRepository).save(progress);
-        verify(challengeService).recordClickBatch(userId, 10, true, 20L);
+        verify(challengeService).recordClickBatch(userId, 10, true, 10L);
         verify(economyService).recordCurrencyOperation(
                 userId,
                 LedgerOperationType.CLICK_REWARD,
-                20L,
+                10L,
                 null,
                 "stone",
                 null,
-                120L
+                110L
         );
     }
 
