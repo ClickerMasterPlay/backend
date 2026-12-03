@@ -155,22 +155,18 @@ public class GameService {
             );
         }
 
-        // Базовая награда за клик = reward_credits / max_hp (распределяем награду за уничтожение по кликам)
-        double baseClickReward = destroyedBlockType.getRewardCredits() == null
-                ? 0.0
-                : (double) destroyedBlockType.getRewardCredits() / destroyedBlockType.getMaxHp();
+        // Считаем эффективный урон, ограниченный остатком HP блока.
+        // Избыточный урон не дает дополнительной награды (protects against overkill).
+        long effectiveDamage = Math.min(damage, remainingHp);
 
-        // Формула награды за клик: baseClickReward * clickPower * toolMultiplier
-        double rewardPerClick = baseClickReward * clickPower * toolMultiplier;
+        // Формула награды: proportionalная EffectiveDamage × rewardCredits / maxHp × clickPower × toolMultiplier.
+        // При effectiveDamage = maxHp дает ровно rewardCredits.
+        // При effectiveDamage < maxHp — пропорционально меньше.
+        // Избыточный урон не дает бонуса (overkill protection).
+        double clickCreditFactor = (double) effectiveDamage * destroyedBlockType.getRewardCredits()
+                / destroyedBlockType.getMaxHp() * clickPower * toolMultiplier;
 
-        if (!Double.isFinite(rewardPerClick) || rewardPerClick < 0) {
-            rewardPerClick = 0.0;
-        }
-
-        // Награда за пачку кликов — только от эффективного урона.
-        long clickCredits = (long) Math.ceil(
-                (double) effectiveDamage / destroyedBlockType.getMaxHp() * rewardPerClick
-        );
+        long clickCredits = (long) Math.ceil(clickCreditFactor);
 
         if (damage < remainingHp) {
             currentBlock.setCurrentHp((int) (remainingHp - damage));
