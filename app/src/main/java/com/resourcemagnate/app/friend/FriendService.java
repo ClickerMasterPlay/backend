@@ -33,27 +33,36 @@ public class FriendService {
     private final PlayerProgressRepository progressRepository;
     private final LeaderboardService leaderboardService;
 
+    // Error codes for friend service
+    private static final String FRIEND_NOT_FOUND = "FRIEND_NOT_FOUND";
+    private static final String INVITATION_NOT_FOUND = "INVITATION_NOT_FOUND";
+    private static final String ALREADY_FRIENDS = "ALREADY_FRIENDS";
+    private static final String CANNOT_INVITE_SELF = "CANNOT_INVITE_SELF";
+    private static final String CANNOT_INVITE_GUEST = "CANNOT_INVITE_GUEST";
+    private static final String FRIEND_RELATIONSHIP_EXISTS = "FRIEND_RELATIONSHIP_EXISTS";
+    private static final String FRIEND_BLOCKED = "FRIEND_BLOCKED";
+
     @Transactional
     public FriendResponse inviteFriend(UUID inviterId, String email) {
         User inviter = userRepository.findById(inviterId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new BusinessException(FRIEND_NOT_FOUND, "User not found"));
 
         User invitee = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new BusinessException(FRIEND_NOT_FOUND, "User not found"));
 
         if (invitee.isGuest()) {
-            throw new RuntimeException("Cannot invite guest user");
+            throw new BusinessException(CANNOT_INVITE_GUEST, "Cannot invite guest user");
         }
 
         if (inviterId.equals(invitee.getId())) {
-            throw new RuntimeException("Cannot invite yourself");
+            throw new BusinessException(CANNOT_INVITE_SELF, "Cannot invite yourself");
         }
 
-        boolean exists = friendRepository.existsByUserIdAndFriendId(inviterId, invitee.getId())
-                || friendRepository.existsByFriendIdAndUserId(inviterId, invitee.getId());
-
-        if (exists) {
-            throw new RuntimeException("Friend relationship already exists");
+        // Check if relationship exists in either direction
+        boolean existsDirect = friendRepository.existsByUserIdAndFriendId(inviterId, invitee.getId());
+        boolean existsReverse = friendRepository.existsByUserIdAndFriendId(invitee.getId(), inviterId);
+        if (existsDirect || existsReverse) {
+            throw new BusinessException(FRIEND_RELATIONSHIP_EXISTS, "Friend relationship already exists");
         }
 
         Friend friend = Friend.builder()
@@ -66,65 +75,95 @@ public class FriendService {
 
         Friend saved = friendRepository.save(friend);
 
-        return toFriendResponse(saved, invitee);
+        return toFriendResponse(saved, invitee, inviterId);
     }
 
     @Transactional
     public FriendResponse acceptInvitation(UUID inviteeId, UUID friendId) {
-        Friend friend = friendRepository.findByFriendIdAndUserId(inviteeId, friendId)
-                .orElseThrow(() -> new RuntimeException("Invitation not found"));
+        // Find the friendship where invitee is the friend and friendId is the user
+        // This means: userId = friendId (the person accepting), friendId = inviteeId (the inviter)
+        // Actually, let's search both directions
+        Friend friend = friendRepository.findByUserIdAndFriendId(inviteeId, friendId)
+                .orElseGet(() -> friendRepository.findByFriendIdAndUserId(inviteeId, friendId)
+                        .orElseThrow(() -> new BusinessException(INVITATION_NOT_FOUND, "Invitation not found")));
 
         if (friend.getStatus() != FriendStatus.PENDING) {
-            throw new RuntimeException("Invitation is not pending");
+            throw new BusinessException(INVITATION_NOT_FOUND, "Invitation is not pending");
         }
 
         friend.setStatus(FriendStatus.ACCEPTED);
         Friend saved = friendRepository.save(friend);
 
-        User otherUser = userRepository.findById(friendId).orElse(null);
-        return toFriendResponse(saved, otherUser);
+        // The "other user" is the inviter - who has the id that is not the current user
+        UUID otherUserId = (friend.getUserId().equals(inviteeId)) ? friend.getFriendId() : friend.getUserId();
+        User otherUser = userRepository.findById(otherUserId).orElse(null);
+
+        return toFriendResponse(saved, otherUser, inviteeId);
     }
 
     @Transactional
     public void blockFriend(UUID userId, UUID friendId) {
+        // First, try to find existing friendship in either direction
         Friend friend = friendRepository.findByUserIdAndFriendId(userId, friendId)
-                .orElseGet(() -> {
-                    Friend f = Friend.builder()
-                            .id(UUID.randomUUID())
-                            .userId(userId)
-                            .friendId(friendId)
-                            .status(FriendStatus.BLOCKED)
-                            .build();
-                    return friendRepository.save(f);
+                .orElseGet(() -> friendRepository.findByFriendIdAndUserId(friendId, userId)
+                        .orElseGet(() -> {
+                            // Create new blocked relationship
+                            Friend f = Friend.builder()
+                                    .id(UUID.randomUUID())
+                                    .userId(userId)
+                                    .friendId(friendId)
+                                    .status(FriendStatus.BLOCKED)
+                                    .build();
+                            return friendRepository.save(f);
+                        }));
+
+        // Block the found friendship
+        friend.setStatus(FriendStatus.BLOCKED);
+        // Also block the reverse direction if it exists
+        friendRepository.findByUserIdAndFriendId(friendId, userId)
+                .ifPresent(f -> {
+                    f.setStatus(FriendStatus.BLOCKED);
+                    friendRepository.save(f);
                 });
 
-        friend.setStatus(FriendStatus.BLOCKED);
         friendRepository.save(friend);
     }
 
     @Transactional(readOnly = true)
     public List<FriendResponse> getAcceptedFriends(UUID userId) {
-        List<Friend> friends = friendRepository.findByUserIdAndStatus(userId, FriendStatus.ACCEPTED);
-        List<Friend> friends2 = friendRepository.findByFriendIdAndStatus(userId, FriendStatus.ACCEPTED);
+        // Find accepted friendships in both directions:
+        // 1. userId is the inviter, friendId is the friend
+        // 2. userId is the friend, friendId is the inviter
+        List<Friend> friendsDirect = friendRepository.findByUserIdAndStatus(userId, FriendStatus.ACCEPTED);
+        List<Friend> friendsReverse = friendRepository.findByFriendIdAndStatus(userId, FriendStatus.ACCEPTED);
 
-        Set<UUID> friendUserIds = new HashSet<>();
-        for (Friend f : friends) friendUserIds.add(f.getFriendId());
-        for (Friend f : friends2) friendUserIds.add(f.getFriendId());
+        // Collect all "other user" IDs from both directions
+        Set<UUID> otherUserIds = new HashSet<>();
+        for (Friend f : friendsDirect) {
+            // userId = current user, friendId = the friend
+            otherUserIds.add(f.getFriendId());
+        }
+        for (Friend f : friendsReverse) {
+            // friendId = current user, userId = the other user who invited
+            otherUserIds.add(f.getUserId());
+        }
 
-        Map<UUID, User> userMap = userRepository.findAllById(friendUserIds.stream().toList())
+        Map<UUID, User> userMap = userRepository.findAllById(otherUserIds.stream().toList())
                 .stream().collect(Collectors.toMap(User::getId, u -> u));
 
         List<FriendResponse> result = new ArrayList<>();
-        for (Friend f : friends) {
-            User u = userMap.get(f.getFriendId());
+        for (Friend f : friendsDirect) {
+            UUID otherUserId = f.getFriendId();
+            User u = userMap.get(otherUserId);
             if (u != null) {
-                result.add(toFriendResponse(f, u));
+                result.add(toFriendResponse(f, u, userId));
             }
         }
-        for (Friend f : friends2) {
-            User u = userMap.get(f.getFriendId());
+        for (Friend f : friendsReverse) {
+            UUID otherUserId = f.getUserId();
+            User u = userMap.get(otherUserId);
             if (u != null) {
-                result.add(toFriendResponse(f, u));
+                result.add(toFriendResponse(f, u, userId));
             }
         }
         return result;
@@ -132,16 +171,23 @@ public class FriendService {
 
     @Transactional(readOnly = true)
     public List<FriendResponse> getPendingInvitations(UUID userId) {
+        // Find pending invitations where userId is the friend (i.e., incoming invitations)
         List<Friend> pending = friendRepository.findByFriendIdAndStatus(userId, FriendStatus.PENDING);
-        Map<UUID, User> userMap = userRepository.findAllById(
-                pending.stream().map(Friend::getUserId).toList()
-        ).stream().collect(Collectors.toMap(User::getId, u -> u));
+
+        // Collect inviter user IDs
+        Set<UUID> inviterIds = pending.stream()
+                .map(Friend::getUserId)
+                .collect(Collectors.toSet());
+
+        Map<UUID, User> userMap = userRepository.findAllById(inviterIds.stream().toList())
+                .stream().collect(Collectors.toMap(User::getId, u -> u));
 
         List<FriendResponse> result = new ArrayList<>();
         for (Friend f : pending) {
-            User u = userMap.get(f.getFriendId());
+            UUID inviterId = f.getUserId();
+            User u = userMap.get(inviterId);
             if (u != null) {
-                result.add(toFriendResponse(f, u));
+                result.add(toFriendResponse(f, u, userId));
             }
         }
         return result;
@@ -152,8 +198,15 @@ public class FriendService {
         List<FriendResponse> friends = getAcceptedFriends(userId);
         Set<UUID> friendUserIds = new HashSet<>();
         friendUserIds.add(userId);
+        // Add the actual friend IDs (the other users in the relationships)
         for (FriendResponse fr : friends) {
+            // fr.getFriendId() gives the other user ID
             friendUserIds.add(fr.getFriendId());
+        }
+
+        // Also add the friend parameter if provided
+        if (friendId != null) {
+            friendUserIds.add(friendId);
         }
 
         LeaderboardResponse global = leaderboardService.getLeaderboard(userId, 1000);
@@ -175,11 +228,22 @@ public class FriendService {
                 .build();
     }
 
-    private FriendResponse toFriendResponse(Friend friend, User otherUser) {
+    private FriendResponse toFriendResponse(Friend friend, User otherUser, UUID currentUserId) {
         Long score = null;
         Integer rank = null;
-        if (otherUser != null) {
-            PlayerProgress progress = progressRepository.findByUserId(otherUser.getId()).orElse(null);
+
+        // Compute the "other user" ID properly:
+        // If friend.userId == currentUserId, then the other user is friend.friendId
+        // Otherwise, the other user is friend.userId
+        UUID actualOtherUserId;
+        if (friend.getUserId().equals(currentUserId)) {
+            actualOtherUserId = friend.getFriendId();
+        } else {
+            actualOtherUserId = friend.getUserId();
+        }
+
+        if (otherUser != null && otherUser.getId().equals(actualOtherUserId)) {
+            PlayerProgress progress = progressRepository.findByUserId(actualOtherUserId).orElse(null);
             if (progress != null) {
                 score = progress.getCredits();
             }
@@ -187,8 +251,10 @@ public class FriendService {
 
         return FriendResponse.builder()
                 .id(friend.getId())
-                .userId(friend.getFriendId())
-                .friendId(friend.getFriendId())
+                // userId = the other user in the relationship (not current user, not always friendId)
+                .userId(actualOtherUserId)
+                // friendId = the other user in the relationship (same as userId in the response)
+                .friendId(actualOtherUserId)
                 .status(friend.getStatus().name())
                 .displayName(otherUser != null ? otherUser.getDisplayName() : null)
                 .email(otherUser != null ? otherUser.getEmail() : null)
