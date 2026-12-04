@@ -39,7 +39,8 @@ public class FriendService {
     private static final String ALREADY_FRIENDS = "ALREADY_FRIENDS";
     private static final String CANNOT_INVITE_SELF = "CANNOT_INVITE_SELF";
     private static final String CANNOT_INVITE_GUEST = "CANNOT_INVITE_GUEST";
-    private static final String FRIEND_RELATIONSHIP_EXISTS = "FRIEND_RELATIONSHIP_EXISTS";
+    private static final String INVITATION_ALREADY_SENT = "INVITATION_ALREADY_SENT";
+    private static final String INVITATION_ALREADY_RECEIVED = "INVITATION_ALREADY_RECEIVED";
     private static final String FRIEND_BLOCKED = "FRIEND_BLOCKED";
 
     @Transactional
@@ -59,13 +60,6 @@ public class FriendService {
             throw new BusinessException(CANNOT_INVITE_SELF, "Cannot invite yourself");
         }
 
-        // Check if relationship exists in either direction
-        boolean existsDirect = friendRepository.existsByUserIdAndFriendId(inviterId, invitee.getId());
-        boolean existsReverse = friendRepository.existsByUserIdAndFriendId(invitee.getId(), inviterId);
-        if (existsDirect || existsReverse) {
-            throw new BusinessException(FRIEND_RELATIONSHIP_EXISTS, "Friend relationship already exists");
-        }
-
         Friend friend = Friend.builder()
                 .id(UUID.randomUUID())
                 .userId(inviterId)
@@ -74,9 +68,31 @@ public class FriendService {
                 .invitedBy(inviterId)
                 .build();
 
-        Friend saved = friendRepository.save(friend);
+        int inserted = friendRepository.insertPendingInvitation(
+                friend.getId(), inviterId, invitee.getId());
+        if (inserted == 0) {
+            Friend existing = friendRepository.findByUserIdAndFriendId(inviterId, invitee.getId())
+                    .or(() -> friendRepository.findByUserIdAndFriendId(invitee.getId(), inviterId))
+                    .orElseThrow(() -> new BusinessException(
+                            "CONCURRENT_MODIFICATION", "Relationship changed; retry the request"));
+            throw switch (existing.getStatus()) {
+                case PENDING -> inviterId.equals(existing.getInvitedBy())
+                        ? new BusinessException(INVITATION_ALREADY_SENT, "Приглашение уже отправлено")
+                        : new BusinessException(INVITATION_ALREADY_RECEIVED,
+                                "У вас уже есть входящее приглашение от этого игрока");
+                case ACCEPTED -> new BusinessException(ALREADY_FRIENDS, "Вы уже друзья");
+                case BLOCKED -> new BusinessException(FRIEND_BLOCKED, "Отправка приглашения заблокирована");
+            };
+        }
 
-        return toFriendResponse(saved, invitee, inviterId);
+        return toFriendResponse(friend, invitee, inviterId);
+    }
+
+    @Transactional
+    public void rejectInvitation(UUID inviteeId, UUID inviterId) {
+        if (friendRepository.deletePendingInvitation(inviterId, inviteeId) == 0) {
+            throw new BusinessException(INVITATION_NOT_FOUND, "Incoming invitation not found");
+        }
     }
 
     @Transactional

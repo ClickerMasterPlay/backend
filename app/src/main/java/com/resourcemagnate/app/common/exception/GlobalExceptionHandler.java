@@ -53,7 +53,8 @@ public class GlobalExceptionHandler {
             case "FORBIDDEN" ->
                     HttpStatus.FORBIDDEN;
             case "USER_NOT_FOUND", "PROGRESS_NOT_FOUND", "PRODUCT_NOT_FOUND",
-                    "MACHINE_NOT_OWNED", "TOOL_NOT_OWNED", "CHALLENGE_NOT_FOUND" ->
+                    "MACHINE_NOT_OWNED", "TOOL_NOT_OWNED", "CHALLENGE_NOT_FOUND",
+                    "INVITATION_NOT_FOUND" ->
                     HttpStatus.NOT_FOUND;
             case "RATE_LIMIT_EXCEEDED" ->
                     HttpStatus.TOO_MANY_REQUESTS;
@@ -64,7 +65,9 @@ public class GlobalExceptionHandler {
                     "MACHINE_ALREADY_INSTALLED", "MACHINE_NOT_INSTALLED",
                     "CHALLENGE_ALREADY_CLAIMED", "CHALLENGE_NOT_AVAILABLE",
                     "CHALLENGE_NOT_COMPLETED", "PURCHASE_IN_PROGRESS",
-                    "DAILY_REWARD_ALREADY_CLAIMED" ->
+                    "DAILY_REWARD_ALREADY_CLAIMED", "INVITATION_ALREADY_SENT",
+                    "INVITATION_ALREADY_RECEIVED", "ALREADY_FRIENDS", "FRIEND_BLOCKED",
+                    "CONCURRENT_MODIFICATION" ->
                     HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };

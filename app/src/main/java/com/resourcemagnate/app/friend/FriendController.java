@@ -48,6 +48,15 @@ public class FriendController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/{inviterId}/reject")
+    public ResponseEntity<Void> rejectInvitation(
+            @CurrentUser UUID userId,
+            @PathVariable("inviterId") UUID inviterId
+    ) {
+        friendService.rejectInvitation(userId, inviterId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     public ResponseEntity<List<FriendResponse>> getAcceptedFriends(
             @CurrentUser UUID userId

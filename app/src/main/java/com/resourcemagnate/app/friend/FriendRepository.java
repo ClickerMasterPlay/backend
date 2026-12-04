@@ -15,6 +15,30 @@ import java.util.UUID;
 @Repository
 public interface FriendRepository extends JpaRepository<Friend, UUID> {
 
+    /**
+     * The unordered-pair unique index also handles simultaneous duplicate sends.
+     * DO NOTHING keeps the transaction usable for returning a specific conflict.
+     */
+    @Modifying
+    @Query(value = """
+            INSERT INTO friends (id, user_id, friend_id, status, invited_by)
+            VALUES (:id, :inviterId, :inviteeId, 'PENDING', :inviterId)
+            ON CONFLICT DO NOTHING
+            """, nativeQuery = true)
+    int insertPendingInvitation(@Param("id") UUID id,
+                                @Param("inviterId") UUID inviterId,
+                                @Param("inviteeId") UUID inviteeId);
+
+    /** Delete only an incoming, still-pending invitation; never a friendship or block. */
+    @Modifying
+    @Query("""
+            DELETE FROM Friend f
+             WHERE f.userId = :inviterId AND f.friendId = :inviteeId
+               AND f.invitedBy = :inviterId AND f.status = com.resourcemagnate.app.friend.FriendStatus.PENDING
+            """)
+    int deletePendingInvitation(@Param("inviterId") UUID inviterId,
+                                @Param("inviteeId") UUID inviteeId);
+
     List<Friend> findByUserIdAndStatus(UUID userId, FriendStatus status);
 
     List<Friend> findByFriendIdAndStatus(UUID friendId, FriendStatus status);

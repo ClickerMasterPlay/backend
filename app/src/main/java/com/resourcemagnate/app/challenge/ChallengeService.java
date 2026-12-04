@@ -203,7 +203,6 @@ public class ChallengeService {
     private ChallengeStatsResponse stats(ChallengeProgress progress, double power) {
         return new ChallengeStatsResponse(
                 progress.getTotalClicks(),
-                progress.getBlocksBroken(),
                 progress.getCreditsEarned(),
                 progress.getCreditsSpent(),
                 progress.getPurchasesCount(),

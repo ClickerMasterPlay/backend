@@ -70,36 +70,64 @@ class FriendServiceTest {
     @Test
     void inviteCreatesDirectedPendingRelationship() {
         stubInviteUsers();
-        when(friends.save(any(Friend.class))).thenAnswer(i -> i.getArgument(0));
+        when(friends.insertPendingInvitation(any(UUID.class), eq(inviter.getId()), eq(invitee.getId())))
+                .thenReturn(1);
         var response = service.inviteFriend(inviter.getId(), invitee.getEmail());
         assertEquals("PENDING", response.getStatus());
         assertEquals(invitee.getId(), response.getFriendId());
         assertEquals(invitee.getId(), response.getUserId());
-        verify(friends).save(argThat(f -> f.getUserId().equals(inviter.getId())
-                && f.getFriendId().equals(invitee.getId())
-                && f.getInvitedBy().equals(inviter.getId())));
+        verify(friends).insertPendingInvitation(any(UUID.class), eq(inviter.getId()), eq(invitee.getId()));
     }
 
     @Test
-    void inviteRejectsExistingRelationship() {
+    void duplicateOutgoingInvitationHasSpecificError() {
         stubInviteUsers();
-        when(friends.existsByUserIdAndFriendId(inviter.getId(), invitee.getId()))
-                .thenReturn(true);
-        error(() -> service.inviteFriend(inviter.getId(), invitee.getEmail()),
-                "FRIEND_RELATIONSHIP_EXISTS");
+        when(friends.findByUserIdAndFriendId(inviter.getId(), invitee.getId()))
+                .thenReturn(Optional.of(invitation()));
+        assertEquals("Приглашение уже отправлено",
+                error(() -> service.inviteFriend(inviter.getId(), invitee.getEmail()),
+                        "INVITATION_ALREADY_SENT").getMessage());
         verify(friends, never()).save(any());
     }
 
     @Test
     void inviteRejectsRelationshipInReverseDirection() {
         stubInviteUsers();
-        doReturn(false).when(friends)
-                .existsByUserIdAndFriendId(inviter.getId(), invitee.getId());
-        doReturn(true).when(friends)
-                .existsByUserIdAndFriendId(invitee.getId(), inviter.getId());
+        Friend incoming = Friend.builder().id(UUID.randomUUID())
+                .userId(invitee.getId()).friendId(inviter.getId())
+                .status(FriendStatus.PENDING).invitedBy(invitee.getId()).build();
+        doReturn(Optional.empty()).when(friends)
+                .findByUserIdAndFriendId(inviter.getId(), invitee.getId());
+        doReturn(Optional.of(incoming)).when(friends)
+                .findByUserIdAndFriendId(invitee.getId(), inviter.getId());
         error(() -> service.inviteFriend(inviter.getId(), invitee.getEmail()),
-                "FRIEND_RELATIONSHIP_EXISTS");
+                "INVITATION_ALREADY_RECEIVED");
         verify(friends, never()).save(any());
+    }
+
+    @Test
+    void inviteDistinguishesAcceptedFriendshipFromBlock() {
+        stubInviteUsers();
+        Friend existing = invitation();
+        when(friends.findByUserIdAndFriendId(inviter.getId(), invitee.getId()))
+                .thenReturn(Optional.of(existing));
+        existing.setStatus(FriendStatus.ACCEPTED);
+        error(() -> service.inviteFriend(inviter.getId(), invitee.getEmail()), "ALREADY_FRIENDS");
+        existing.setStatus(FriendStatus.BLOCKED);
+        error(() -> service.inviteFriend(inviter.getId(), invitee.getEmail()), "FRIEND_BLOCKED");
+    }
+
+    @Test
+    void rejectDeletesOnlyIncomingPendingInvitation() {
+        when(friends.deletePendingInvitation(inviter.getId(), invitee.getId())).thenReturn(1);
+        service.rejectInvitation(invitee.getId(), inviter.getId());
+        verify(friends).deletePendingInvitation(inviter.getId(), invitee.getId());
+        verify(friends, never()).save(any());
+    }
+
+    @Test
+    void rejectReportsNotFoundWhenNoIncomingPendingInvitationWasDeleted() {
+        error(() -> service.rejectInvitation(invitee.getId(), inviter.getId()), "INVITATION_NOT_FOUND");
     }
 
     @Test

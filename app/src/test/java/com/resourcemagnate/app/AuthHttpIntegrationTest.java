@@ -143,6 +143,109 @@ class AuthHttpIntegrationTest {
         assertEquals(inviter.get("userId"), ranking.get("top").get(0).get("userId"));
     }
 
+    @Test
+    void rejectRemovesIncomingInvitationAndAllowsInvitingAgain() throws Exception {
+        JsonNode sender = registered("RejectSender");
+        JsonNode recipient = registered("RejectRecipient");
+        String senderId = sender.get("userId").asText();
+        String recipientId = recipient.get("userId").asText();
+        String email = users.findById(UUID.fromString(recipientId)).orElseThrow().getEmail();
+        String invitePath = "/friends/invite?email=" + email;
+        var first = call("POST", invitePath, null, token(sender));
+        assertEquals(200, first.statusCode(), first.body());
+        var duplicate = call("POST", invitePath, null, token(sender));
+        assertEquals(409, duplicate.statusCode(), duplicate.body());
+        assertEquals("INVITATION_ALREADY_SENT",
+                mapper.readTree(duplicate.body()).get("error_code").asText());
+        assertEquals("Приглашение уже отправлено",
+                mapper.readTree(duplicate.body()).get("message").asText());
+        assertEquals(1, mapper.readTree(
+                call("GET", "/friends/pending", null, token(recipient)).body()).size());
+
+        assertEquals(204, call("POST", "/friends/" + senderId + "/reject",
+                null, token(recipient)).statusCode());
+        assertEquals(0, mapper.readTree(
+                call("GET", "/friends/pending", null, token(recipient)).body()).size());
+        assertEquals(404, call("POST", "/friends/" + senderId + "/accept",
+                null, token(recipient)).statusCode());
+        var resent = call("POST", invitePath, null, token(sender));
+        assertEquals(200, resent.statusCode(), resent.body());
+        assertNotEquals(mapper.readTree(first.body()).get("id"), mapper.readTree(resent.body()).get("id"));
+        assertEquals(1, mapper.readTree(
+                call("GET", "/friends/pending", null, token(recipient)).body()).size());
+        assertEquals(200, call("POST", "/friends/" + senderId + "/accept",
+                null, token(recipient)).statusCode());
+    }
+
+    @Test
+    void onlyRecipientCanRejectAndAcceptedOrBlockedRelationshipsCannotBeRejected() throws Exception {
+        JsonNode sender = registered("ProtectedSender");
+        JsonNode recipient = registered("ProtectedRecipient");
+        JsonNode stranger = registered("Stranger");
+        String senderId = sender.get("userId").asText();
+        String recipientId = recipient.get("userId").asText();
+        String email = users.findById(UUID.fromString(recipientId)).orElseThrow().getEmail();
+        String invitePath = "/friends/invite?email=" + email;
+        assertEquals(200, call("POST", invitePath, null, token(sender)).statusCode());
+        String rejectPath = "/friends/" + senderId + "/reject";
+        assertEquals(401, call("POST", rejectPath, null, null).statusCode());
+        assertEquals(404, call("POST", "/friends/" + recipientId + "/reject",
+                null, token(sender)).statusCode());
+        assertEquals(404, call("POST", rejectPath, null, token(stranger)).statusCode());
+        assertEquals(1, mapper.readTree(
+                call("GET", "/friends/pending", null, token(recipient)).body()).size());
+
+        // A reciprocal invitation is different from resending an outgoing one.
+        String senderEmail = users.findById(UUID.fromString(senderId)).orElseThrow().getEmail();
+        var reciprocal = call("POST", "/friends/invite?email=" + senderEmail, null, token(recipient));
+        assertEquals(409, reciprocal.statusCode(), reciprocal.body());
+        assertEquals("INVITATION_ALREADY_RECEIVED",
+                mapper.readTree(reciprocal.body()).get("error_code").asText());
+
+        assertEquals(200, call("POST", "/friends/" + senderId + "/accept",
+                null, token(recipient)).statusCode());
+        assertEquals(404, call("POST", rejectPath, null, token(recipient)).statusCode());
+        var acceptedDuplicate = call("POST", invitePath, null, token(sender));
+        assertEquals(409, acceptedDuplicate.statusCode(), acceptedDuplicate.body());
+        assertEquals("ALREADY_FRIENDS", mapper.readTree(acceptedDuplicate.body()).get("error_code").asText());
+        assertEquals(1, mapper.readTree(
+                call("GET", "/friends", null, token(recipient)).body()).size());
+
+        assertEquals(200, call("POST", "/friends/" + senderId + "/block",
+                null, token(recipient)).statusCode());
+        assertEquals(404, call("POST", rejectPath, null, token(recipient)).statusCode());
+        var blockedDuplicate = call("POST", invitePath, null, token(sender));
+        assertEquals(409, blockedDuplicate.statusCode(), blockedDuplicate.body());
+        assertEquals("FRIEND_BLOCKED", mapper.readTree(blockedDuplicate.body()).get("error_code").asText());
+    }
+
+    @Test
+    void concurrentDuplicateInvitationsReturnOneSuccessAndOneSpecificConflict() throws Exception {
+        JsonNode sender = registered("ConcurrentSender");
+        JsonNode recipient = registered("ConcurrentRecipient");
+        String email = users.findById(UUID.fromString(
+                recipient.get("userId").asText())).orElseThrow().getEmail();
+        String path = "/friends/invite?email=" + email;
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<HttpResponse<String>> send = () -> {
+                start.await();
+                return call("POST", path, null, token(sender));
+            };
+            var one = executor.submit(send);
+            var two = executor.submit(send);
+            start.countDown();
+            var a = one.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            var b = two.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(java.util.Set.of(200, 409), java.util.Set.of(a.statusCode(), b.statusCode()));
+            var conflict = a.statusCode() == 409 ? a : b;
+            assertEquals("INVITATION_ALREADY_SENT",
+                    mapper.readTree(conflict.body()).get("error_code").asText());
+            assertEquals(1, mapper.readTree(
+                    call("GET", "/friends/pending", null, token(recipient)).body()).size());
+        }
+    }
+
     private JsonNode registered(String name) throws Exception {
         JsonNode guest = guest();
         var response = call("POST", "/auth/register", Map.of(

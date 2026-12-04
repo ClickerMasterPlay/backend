@@ -1,5 +1,7 @@
 package com.resourcemagnate.app;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resourcemagnate.app.challenge.ChallengeCatalog;
 import com.resourcemagnate.app.challenge.ChallengeService;
 import com.resourcemagnate.app.challenge.dto.ChallengeClaimResponse;
@@ -30,6 +32,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,7 +83,7 @@ class ChallengeServiceTest {
         when(challengeProgressRepository.findByUserIdForUpdate(userId))
                 .thenReturn(Optional.of(challengeProgress));
 
-        challengeService.recordClickBatch(userId, 15, true, 2L);
+        assertEquals(1L, challengeService.recordClickBatch(userId, 15, true, 2L));
 
         assertEquals(15L, challengeProgress.getTotalClicks());
         assertEquals(1L, challengeProgress.getBlocksBroken());
@@ -91,7 +94,7 @@ class ChallengeServiceTest {
     @Test
     void returnsFirstThreeUnclaimedChallengesWithGlobalProgress() {
         challengeProgress.setTotalClicks(15);
-        challengeProgress.setBlocksBroken(1);
+        challengeProgress.setBlocksBroken(5);
         challengeProgress.setCreditsEarned(2);
         when(userRepository.existsById(userId)).thenReturn(true);
         when(playerProgressRepository.findByUserId(userId))
@@ -107,7 +110,14 @@ class ChallengeServiceTest {
         assertEquals(List.of(0, 1, 2), response.items().stream()
                 .map(item -> item.index()).toList());
         assertTrue(response.items().stream().allMatch(item -> item.ready()));
-        assertEquals(1L, response.stats().level());
+        assertEquals(3L, response.stats().level());
+        assertEquals(5L, challengeProgress.getBlocksBroken());
+        assertEquals("iron", com.resourcemagnate.app.game.BlockProgression.typeCode(
+                challengeService.blocksBroken(userId)));
+        JsonNode json = new ObjectMapper().valueToTree(response);
+        assertPublicStats(json.get("stats"));
+        assertEquals(15L, json.get("stats").get("clicks").asLong());
+        assertEquals(2L, json.get("stats").get("earned").asLong());
     }
 
     @Test
@@ -134,6 +144,8 @@ class ChallengeServiceTest {
         assertEquals(12L, response.balance().credits());
         assertEquals(List.of(1, 2, 3), response.challenges().items().stream()
                 .map(item -> item.index()).toList());
+        JsonNode json = new ObjectMapper().valueToTree(response);
+        assertPublicStats(json.get("challenges").get("stats"));
         verify(claimedChallengeRepository).saveAndFlush(any(ClaimedChallenge.class));
         verify(economyService).recordCurrencyOperation(
                 userId,
@@ -164,5 +176,13 @@ class ChallengeServiceTest {
         assertEquals("CHALLENGE_NOT_COMPLETED", error.getErrorCode());
         verify(economyService, never()).creditCredits(any(), any(Long.class));
         verify(claimedChallengeRepository, never()).saveAndFlush(any());
+    }
+
+    private void assertPublicStats(JsonNode stats) {
+        assertFalse(stats.has("blocksBroken"), stats.toString());
+        assertFalse(stats.has("blocks_broken"), stats.toString());
+        java.util.Set<String> fields = new java.util.HashSet<>();
+        stats.fieldNames().forEachRemaining(fields::add);
+        assertEquals(java.util.Set.of("clicks", "earned", "spent", "buys", "level", "power"), fields);
     }
 }
