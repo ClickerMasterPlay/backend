@@ -5,6 +5,7 @@ import java.util.Map;
 
 public record MachineCollectionResponse(
         Map<String, Long> collectedResources,
+        Long collectedCredits,
         BalanceResponse balance,
         Instant collectedAt
 ) {

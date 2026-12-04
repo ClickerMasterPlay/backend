@@ -9,6 +9,7 @@ public record MachineStateResponse(
         Instant installedAt,
         Instant lastCollectedAt,
         Map<String, Long> collectedResources,
+        long collectedCredits,
         BalanceResponse balance
 ) {
 }

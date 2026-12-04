@@ -80,14 +80,12 @@ public class FriendService {
 
     @Transactional
     public FriendResponse acceptInvitation(UUID inviteeId, UUID friendId) {
-        // Find the friendship where invitee is the friend and friendId is the user
-        // This means: userId = friendId (the person accepting), friendId = inviteeId (the inviter)
-        // Actually, let's search both directions
-        Friend friend = friendRepository.findByUserIdAndFriendId(inviteeId, friendId)
-                .orElseGet(() -> friendRepository.findByFriendIdAndUserId(inviteeId, friendId)
-                        .orElseThrow(() -> new BusinessException(INVITATION_NOT_FOUND, "Invitation not found")));
+        // Only the recipient may accept a pending invitation from this sender.
+        Friend friend = friendRepository.findByUserIdAndFriendId(friendId, inviteeId)
+                .orElseThrow(() -> new BusinessException(INVITATION_NOT_FOUND, "Invitation not found"));
 
-        if (friend.getStatus() != FriendStatus.PENDING) {
+        if (friend.getStatus() != FriendStatus.PENDING
+                || !friendId.equals(friend.getInvitedBy())) {
             throw new BusinessException(INVITATION_NOT_FOUND, "Invitation is not pending");
         }
 
@@ -103,29 +101,25 @@ public class FriendService {
 
     @Transactional
     public void blockFriend(UUID userId, UUID friendId) {
-        // First, try to find existing friendship in either direction
+        if (userId == null || friendId == null || userId.equals(friendId)) {
+            throw new BusinessException("VALIDATION_ERROR", "Valid distinct users are required");
+        }
+        if (!userRepository.existsById(userId) || !userRepository.existsById(friendId)) {
+            throw new BusinessException("USER_NOT_FOUND", "User not found");
+        }
+        // Find the single relationship row in either direction.
         Friend friend = friendRepository.findByUserIdAndFriendId(userId, friendId)
-                .orElseGet(() -> friendRepository.findByFriendIdAndUserId(friendId, userId)
+                .orElseGet(() -> friendRepository.findByUserIdAndFriendId(friendId, userId)
                         .orElseGet(() -> {
-                            // Create new blocked relationship
-                            Friend f = Friend.builder()
+                            return Friend.builder()
                                     .id(UUID.randomUUID())
                                     .userId(userId)
                                     .friendId(friendId)
                                     .status(FriendStatus.BLOCKED)
                                     .build();
-                            return friendRepository.save(f);
                         }));
 
-        // Block the found friendship
         friend.setStatus(FriendStatus.BLOCKED);
-        // Also block the reverse direction if it exists
-        friendRepository.findByUserIdAndFriendId(friendId, userId)
-                .ifPresent(f -> {
-                    f.setStatus(FriendStatus.BLOCKED);
-                    friendRepository.save(f);
-                });
-
         friendRepository.save(friend);
     }
 

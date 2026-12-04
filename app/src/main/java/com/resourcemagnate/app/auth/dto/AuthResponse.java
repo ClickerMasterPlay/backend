@@ -21,6 +21,8 @@ public class AuthResponse {
     private Long credits;
     private Double clickPower;
     private Map<String, Long> offlineRewards;
+    @Builder.Default
+    private Long offlineCredits = 0L;
 
     @JsonProperty("isGuest")
     public boolean isGuest() {

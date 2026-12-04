@@ -6,7 +6,6 @@ import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.MachineCollectionService;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
-import com.resourcemagnate.app.economy.model.LedgerOperationType;
 import com.resourcemagnate.app.progress.PlayerProgress;
 import com.resourcemagnate.app.progress.PlayerProgressRepository;
 import com.resourcemagnate.app.user.User;
@@ -117,16 +116,6 @@ public class AuthService {
         MachineCollectionResponse offlineCollection =
                 machineCollectionService.collect(user.getId());
 
-        offlineCollection.collectedResources().forEach((resourceCode, amount) ->
-                economyService.recordResourceOperation(
-                        user.getId(),
-                        LedgerOperationType.OFFLINE_REWARD,
-                        resourceCode,
-                        amount,
-                        progress.getCredits()
-                )
-        );
-
         return AuthResponse.builder()
                 .userId(user.getId())
                 .isGuest(false)
@@ -134,6 +123,7 @@ public class AuthService {
                 .credits(progress.getCredits())
                 .clickPower(progress.getClickPower())
                 .offlineRewards(offlineCollection.collectedResources())
+                .offlineCredits(offlineCollection.collectedCredits())
                 .build();
     }
 

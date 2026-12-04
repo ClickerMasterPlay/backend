@@ -6,7 +6,6 @@ import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.MachineCollectionService;
 import com.resourcemagnate.app.economy.dto.BalanceResponse;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
-import com.resourcemagnate.app.economy.model.LedgerOperationType;
 import com.resourcemagnate.app.progress.PlayerProgress;
 import com.resourcemagnate.app.progress.PlayerProgressRepository;
 import com.resourcemagnate.app.user.User;
@@ -25,7 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,6 +60,7 @@ class AuthOfflineRewardTest {
         when(machineCollectionService.collect(userId)).thenReturn(
                 new MachineCollectionResponse(
                         Map.of("stone", 240L),
+                        120L,
                         new BalanceResponse(500L, Map.of("stone", 240L)),
                         now
                 )
@@ -80,14 +80,9 @@ class AuthOfflineRewardTest {
         );
 
         assertEquals(Map.of("stone", 240L), response.getOfflineRewards());
+        assertEquals(120L, response.getOfflineCredits());
         assertEquals(now, user.getLastLoginAt());
         assertEquals(now, progress.getLastSeenAt());
-        verify(economyService).recordResourceOperation(
-                userId,
-                LedgerOperationType.OFFLINE_REWARD,
-                "stone",
-                240L,
-                500L
-        );
+        verifyNoInteractions(economyService);
     }
 }
