@@ -3,7 +3,6 @@ package com.resourcemagnate.app.auth;
 import com.resourcemagnate.app.auth.dto.AuthResponse;
 import com.resourcemagnate.app.auth.dto.RegisterRequest;
 import com.resourcemagnate.app.common.exception.BusinessException;
-import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.MachineCollectionService;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
 import com.resourcemagnate.app.progress.PlayerProgress;
@@ -15,6 +14,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.time.Clock;
@@ -28,13 +28,15 @@ public class AuthService {
     private final PlayerProgressRepository progressRepository;
     private final PasswordEncoder passwordEncoder;
     private final MachineCollectionService machineCollectionService;
-    private final EconomyService economyService;
     private final Clock clock;
+    private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
+    private final AuthRateLimiter authRateLimiter;
 
     @Transactional
     public AuthResponse createGuest() {
         UUID userId = UUID.randomUUID();
-        
+
         User user = User.builder()
                 .id(userId)
                 .guest(true)
@@ -50,14 +52,7 @@ public class AuthService {
                 .build();
         progressRepository.save(progress);
 
-        return AuthResponse.builder()
-                .userId(userId)
-                .isGuest(true)
-                .displayName(null)
-                .credits(0L)
-                .clickPower(1.0)
-                .offlineRewards(Map.of())
-                .build();
+        return buildResponse(user, progress, Map.of(), 0L);
     }
 
     @Transactional
@@ -69,12 +64,13 @@ public class AuthService {
             throw new BusinessException("USER_NOT_GUEST", "User is not a guest");
         }
 
-        if (userRepository.findByEmail(request.getEmail()).isPresent()) {
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.findByEmail(email).isPresent()) {
             throw new BusinessException("EMAIL_ALREADY_EXISTS", "Email already registered");
         }
 
         user.setGuest(false);
-        user.setEmail(request.getEmail());
+        user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         user.setDisplayName(request.getDisplayName());
         userRepository.save(user);
@@ -82,19 +78,15 @@ public class AuthService {
         PlayerProgress progress = progressRepository.findByUserId(guestUserId)
                 .orElseThrow(() -> new BusinessException("PROGRESS_NOT_FOUND", "Progress not found"));
 
-        return AuthResponse.builder()
-                .userId(user.getId())
-                .isGuest(false)
-                .displayName(user.getDisplayName())
-                .credits(progress.getCredits())
-                .clickPower(progress.getClickPower())
-                .offlineRewards(Map.of())
-                .build();
+        refreshTokenService.revokeAllForUser(guestUserId);
+        return buildResponse(user, progress, Map.of(), 0L);
     }
 
     @Transactional
     public AuthResponse login(String email, String password) {
-        User user = userRepository.findByEmail(email)
+        authRateLimiter.check("login:" + normalizeEmail(email));
+
+        User user = userRepository.findByEmail(normalizeEmail(email))
                 .orElseThrow(() -> new BusinessException("INVALID_CREDENTIALS", "Invalid email or password"));
 
         if (user.isGuest()) {
@@ -104,6 +96,7 @@ public class AuthService {
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new BusinessException("INVALID_CREDENTIALS", "Invalid email or password");
         }
+        authRateLimiter.reset("login:" + normalizeEmail(email));
 
         Instant now = clock.instant();
         user.setLastLoginAt(now);
@@ -116,15 +109,62 @@ public class AuthService {
         MachineCollectionResponse offlineCollection =
                 machineCollectionService.collect(user.getId());
 
+        return buildResponse(user, progress,
+                offlineCollection.collectedResources(), offlineCollection.collectedCredits());
+    }
+
+    /** Rotates the refresh token and issues a fresh access token. */
+    public AuthResponse refresh(String rawRefreshToken) {
+        authRateLimiter.check("refresh:" + RefreshTokenService.sha256(
+                rawRefreshToken == null ? "" : rawRefreshToken));
+        RefreshTokenService.Rotation rotation = refreshTokenService.rotate(rawRefreshToken);
+
+        User user = userRepository.findById(rotation.userId())
+                .orElseThrow(() -> new BusinessException("USER_NOT_FOUND", "User not found"));
+
+        PlayerProgress progress = progressRepository.findByUserId(user.getId())
+                .orElseThrow(() -> new BusinessException("PROGRESS_NOT_FOUND", "Progress not found"));
+
+        return buildResponse(user, progress, Map.of(), 0L, rotation.next().rawToken());
+    }
+
+    /** Revokes the presented refresh session family; idempotent. */
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
+    }
+
+    public static String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private AuthResponse buildResponse(User user,
+                                       PlayerProgress progress,
+                                       Map<String, Long> offlineRewards,
+                                       Long offlineCredits) {
+        return buildResponse(user, progress, offlineRewards, offlineCredits, null);
+    }
+
+    private AuthResponse buildResponse(User user,
+                                       PlayerProgress progress,
+                                       Map<String, Long> offlineRewards,
+                                       Long offlineCredits,
+                                       String existingRefreshToken) {
+        String refreshToken = existingRefreshToken != null
+                ? existingRefreshToken
+                : refreshTokenService.issue(user.getId()).rawToken();
+
         return AuthResponse.builder()
                 .userId(user.getId())
-                .isGuest(false)
+                .isGuest(user.isGuest())
                 .displayName(user.getDisplayName())
                 .credits(progress.getCredits())
                 .clickPower(progress.getClickPower())
-                .offlineRewards(offlineCollection.collectedResources())
-                .offlineCredits(offlineCollection.collectedCredits())
+                .offlineRewards(offlineRewards)
+                .offlineCredits(offlineCredits)
+                .accessToken(jwtService.createAccessToken(user.getId(), user.isGuest()))
+                .refreshToken(refreshToken)
+                .tokenType("Bearer")
+                .expiresIn(jwtService.accessTokenTtlSeconds())
                 .build();
     }
-
 }

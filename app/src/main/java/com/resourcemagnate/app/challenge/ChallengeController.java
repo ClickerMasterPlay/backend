@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.challenge;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.challenge.dto.ChallengeClaimResponse;
 import com.resourcemagnate.app.challenge.dto.ChallengeListResponse;
 import lombok.RequiredArgsConstructor;
@@ -22,14 +24,14 @@ public class ChallengeController {
 
     @GetMapping
     public ResponseEntity<ChallengeListResponse> getChallenges(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         return ResponseEntity.ok(challengeService.getChallenges(userId));
     }
 
     @PostMapping("/{challengeIndex}/claim")
     public ResponseEntity<ChallengeClaimResponse> claim(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable int challengeIndex
     ) {
         return ResponseEntity.ok(challengeService.claim(userId, challengeIndex));

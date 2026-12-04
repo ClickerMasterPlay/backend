@@ -20,6 +20,15 @@ app:
     retention: P30D
     cleanup-cron: "0 0 4 * * *"
 
+  auth:
+    jwt-secret: ${AUTH_JWT_SECRET:}
+    access-token-ttl: 15m
+    refresh-token-ttl: 30d
+    # Temporary bridge for clients that still send X-User-Id instead of a Bearer token.
+    legacy-x-user-id: false
+    login-rate-limit-max: 10
+    login-rate-window: 5m
+
 management:
   endpoints:
     web:

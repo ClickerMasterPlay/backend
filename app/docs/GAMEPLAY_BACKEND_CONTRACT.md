@@ -7,16 +7,15 @@
 
 Базовый путь API: `/api/v1`.
 
-После создания гостя, регистрации или входа фронтенд получает `userId`. Во всех
-запросах, относящихся к конкретному игроку, его нужно передавать заголовком:
+После создания гостя, регистрации или входа фронтенд получает `userId` и пару
+токенов. Во всех игровых запросах передавайте access-токен заголовком:
 
 ```http
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
-На текущем этапе этот заголовок является идентификатором игрока, а не полноценным
-токеном авторизации. После появления JWT или сессий контракт идентификации нужно
-будет пересмотреть.
+Сценарии регистрации, обновления токенов и logout описаны в
+[`AUTHENTICATION.md`](AUTHENTICATION.md). `X-User-Id` по умолчанию отключён.
 
 Сервер является единственным источником истины для:
 
@@ -69,7 +68,7 @@ X-User-Id: <uuid>
 
 ```http
 GET /api/v1/economy/balance
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Пример ответа:
@@ -94,7 +93,7 @@ X-User-Id: <uuid>
 
 ```http
 GET /api/v1/game/current-block
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Блок содержит `type`, `rarity`, `currentHp` и `maxHp`.
@@ -103,7 +102,7 @@ X-User-Id: <uuid>
 
 ```http
 POST /api/v1/game/click-batch
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 Content-Type: application/json
 
 {
@@ -176,7 +175,7 @@ GET /api/v1/shop/catalog
 
 ```http
 POST /api/v1/shop/purchase
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 Idempotency-Key: <uuid>
 Content-Type: application/json
 
@@ -213,7 +212,7 @@ Content-Type: application/json
 
 ```http
 GET /api/v1/inventory
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Ответ содержит два массива:
@@ -238,7 +237,7 @@ X-User-Id: <uuid>
 
 ```http
 POST /api/v1/inventory/tools/{toolCode}/equip
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Экипировать можно только купленный инструмент. Иначе сервер возвращает
@@ -257,7 +256,7 @@ X-User-Id: <uuid>
 
 ```http
 DELETE /api/v1/inventory/tools/equipped
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 После снятия множитель равен `1.0`.
@@ -270,7 +269,7 @@ X-User-Id: <uuid>
 
 ```http
 POST /api/v1/inventory/machines/{machineCode}/install
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Отсчёт производства начинается с момента установки. Производство до установки
@@ -280,14 +279,14 @@ X-User-Id: <uuid>
 
 ```http
 POST /api/v1/inventory/machines/collect
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Снять машину:
 
 ```http
 POST /api/v1/inventory/machines/{machineCode}/uninstall
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 При снятии сначала начисляется уже накопленный целый объём ресурсов, затем
@@ -305,7 +304,7 @@ X-User-Id: <uuid>
 
 ```http
 GET /api/v1/challenges
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Backend хранит линейный каталог из 60 заданий. Одновременно доступны три первых
@@ -347,7 +346,7 @@ Backend хранит линейный каталог из 60 заданий. О�
 
 ```http
 POST /api/v1/challenges/{challengeIndex}/claim
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Claim разрешён, только если задание входит в текущую доступную тройку, выполнено
@@ -418,14 +417,14 @@ Claim разрешён, только если задание входит в т�
 
 ```http
 GET /api/v1/daily-rewards/status
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 ```
 
 Получить награду:
 
 ```http
 POST /api/v1/daily-rewards/claim
-X-User-Id: <uuid>
+Authorization: Bearer <accessToken>
 Idempotency-Key: <uuid>
 ```
 

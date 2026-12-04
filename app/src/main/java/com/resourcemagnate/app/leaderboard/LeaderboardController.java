@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.leaderboard;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.leaderboard.dto.LeaderboardResponse;
 import lombok.RequiredArgsConstructor;
@@ -17,11 +19,11 @@ public class LeaderboardController {
 
     @GetMapping
     public ResponseEntity<LeaderboardResponse> getLeaderboard(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @RequestParam(value = "top", defaultValue = "100") int topLimit
     ) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id header is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
         
         LeaderboardResponse response = leaderboardService.getLeaderboard(userId, topLimit);
@@ -30,10 +32,10 @@ public class LeaderboardController {
 
     @PostMapping("/refresh")
     public ResponseEntity<Void> refreshLeaderboard(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id header is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
         
         leaderboardService.updatePlayerScore(userId);

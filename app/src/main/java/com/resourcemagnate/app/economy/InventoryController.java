@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.economy;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.economy.dto.InventoryResponse;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
 import com.resourcemagnate.app.economy.dto.MachineStateResponse;
@@ -20,14 +22,14 @@ public class InventoryController {
 
     @GetMapping
     public ResponseEntity<InventoryResponse> inventory(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         return ResponseEntity.ok(inventoryService.getInventory(userId));
     }
 
     @PostMapping("/tools/{toolCode}/equip")
     public ResponseEntity<ToolEquipmentResponse> equipTool(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable String toolCode
     ) {
         return ResponseEntity.ok(inventoryService.equipTool(userId, toolCode));
@@ -35,21 +37,21 @@ public class InventoryController {
 
     @DeleteMapping("/tools/equipped")
     public ResponseEntity<ToolEquipmentResponse> unequipTool(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         return ResponseEntity.ok(inventoryService.unequipTool(userId));
     }
 
     @PostMapping("/machines/collect")
     public ResponseEntity<MachineCollectionResponse> collectMachines(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         return ResponseEntity.ok(machineCollectionService.collect(userId));
     }
 
     @PostMapping("/machines/{machineCode}/install")
     public ResponseEntity<MachineStateResponse> installMachine(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable String machineCode
     ) {
         return ResponseEntity.ok(
@@ -59,7 +61,7 @@ public class InventoryController {
 
     @PostMapping("/machines/{machineCode}/uninstall")
     public ResponseEntity<MachineStateResponse> uninstallMachine(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable String machineCode
     ) {
         return ResponseEntity.ok(

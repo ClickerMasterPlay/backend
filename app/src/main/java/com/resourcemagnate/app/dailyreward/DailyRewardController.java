@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.dailyreward;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.dailyreward.dto.DailyRewardClaimResponse;
 import com.resourcemagnate.app.dailyreward.dto.DailyRewardStatusResponse;
 import lombok.RequiredArgsConstructor;
@@ -21,14 +23,14 @@ public class DailyRewardController {
 
     @GetMapping("/status")
     public ResponseEntity<DailyRewardStatusResponse> status(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         return ResponseEntity.ok(dailyRewardService.status(userId));
     }
 
     @PostMapping("/claim")
     public ResponseEntity<DailyRewardClaimResponse> claim(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey
     ) {
         return ResponseEntity.ok(dailyRewardService.claim(userId, idempotencyKey));

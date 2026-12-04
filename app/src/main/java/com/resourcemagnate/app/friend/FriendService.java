@@ -47,7 +47,8 @@ public class FriendService {
         User inviter = userRepository.findById(inviterId)
                 .orElseThrow(() -> new BusinessException(FRIEND_NOT_FOUND, "User not found"));
 
-        User invitee = userRepository.findByEmail(email)
+        User invitee = userRepository.findByEmail(
+                        com.resourcemagnate.app.auth.AuthService.normalizeEmail(email))
                 .orElseThrow(() -> new BusinessException(FRIEND_NOT_FOUND, "User not found"));
 
         if (invitee.isGuest()) {

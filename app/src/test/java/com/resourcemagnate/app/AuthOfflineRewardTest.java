@@ -1,8 +1,10 @@
 package com.resourcemagnate.app;
 
+import com.resourcemagnate.app.auth.AuthRateLimiter;
 import com.resourcemagnate.app.auth.AuthService;
+import com.resourcemagnate.app.auth.JwtService;
+import com.resourcemagnate.app.auth.RefreshTokenService;
 import com.resourcemagnate.app.auth.dto.AuthResponse;
-import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.MachineCollectionService;
 import com.resourcemagnate.app.economy.dto.BalanceResponse;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
@@ -24,7 +26,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,7 +35,9 @@ class AuthOfflineRewardTest {
     @Mock private PlayerProgressRepository progressRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private MachineCollectionService machineCollectionService;
-    @Mock private EconomyService economyService;
+    @Mock private JwtService jwtService;
+    @Mock private RefreshTokenService refreshTokenService;
+    @Mock private AuthRateLimiter authRateLimiter;
 
     @Test
     void login_shouldCollectOfflineProductionAndReturnIt() {
@@ -65,14 +68,22 @@ class AuthOfflineRewardTest {
                         now
                 )
         );
+        when(jwtService.createAccessToken(userId, false)).thenReturn("access-token");
+        when(jwtService.accessTokenTtlSeconds()).thenReturn(900L);
+        when(refreshTokenService.issue(userId)).thenReturn(
+                new RefreshTokenService.IssuedToken(
+                        "refresh-token", userId, UUID.randomUUID(), now.plusSeconds(3600))
+        );
 
         AuthService authService = new AuthService(
                 userRepository,
                 progressRepository,
                 passwordEncoder,
                 machineCollectionService,
-                economyService,
-                Clock.fixed(now, ZoneOffset.UTC)
+                Clock.fixed(now, ZoneOffset.UTC),
+                jwtService,
+                refreshTokenService,
+                authRateLimiter
         );
 
         AuthResponse response = authService.login(
@@ -83,6 +94,9 @@ class AuthOfflineRewardTest {
         assertEquals(120L, response.getOfflineCredits());
         assertEquals(now, user.getLastLoginAt());
         assertEquals(now, progress.getLastSeenAt());
-        verifyNoInteractions(economyService);
+        assertEquals("access-token", response.getAccessToken());
+        assertEquals("refresh-token", response.getRefreshToken());
+        assertEquals("Bearer", response.getTokenType());
+        assertEquals(900L, response.getExpiresIn());
     }
 }

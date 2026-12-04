@@ -24,6 +24,14 @@ public class AuthResponse {
     @Builder.Default
     private Long offlineCredits = 0L;
 
+    @lombok.ToString.Exclude
+    private String accessToken;
+    @lombok.ToString.Exclude
+    private String refreshToken;
+    private String tokenType;
+    /** Access token lifetime in seconds. */
+    private Long expiresIn;
+
     @JsonProperty("isGuest")
     public boolean isGuest() {
         return isGuest;

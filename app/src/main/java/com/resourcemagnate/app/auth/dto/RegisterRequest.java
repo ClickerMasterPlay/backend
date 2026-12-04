@@ -20,6 +20,7 @@ public class RegisterRequest {
 
     @NotBlank
     @Size(min = 8, max = 100)
+    @lombok.ToString.Exclude
     private String password;
 
     @Size(max = 100)

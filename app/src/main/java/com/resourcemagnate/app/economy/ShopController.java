@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.economy;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
 import com.resourcemagnate.app.economy.dto.CatalogResponse;
 import com.resourcemagnate.app.economy.dto.PurchaseRequest;
@@ -21,7 +23,7 @@ public class ShopController {
 
     @PostMapping("/purchase")
     public ResponseEntity<PurchaseResponse> purchase(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @CurrentUser UUID userId,
             @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
             @Valid @RequestBody PurchaseRequest request
     ) {

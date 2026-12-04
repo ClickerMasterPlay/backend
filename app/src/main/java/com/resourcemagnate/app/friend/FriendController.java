@@ -1,5 +1,6 @@
 package com.resourcemagnate.app.friend;
 
+import com.resourcemagnate.app.auth.CurrentUser;
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.friend.dto.FriendLeaderboardResponse;
 import com.resourcemagnate.app.friend.dto.FriendResponse;
@@ -19,7 +20,7 @@ public class FriendController {
 
     @PostMapping("/invite")
     public ResponseEntity<FriendResponse> inviteFriend(
-            @RequestHeader("X-User-Id") UUID userId,
+            @CurrentUser UUID userId,
             @RequestParam("email") String email
     ) {
         if (email == null || email.isBlank()) {
@@ -31,7 +32,7 @@ public class FriendController {
 
     @PostMapping("/{friendId}/accept")
     public ResponseEntity<FriendResponse> acceptInvitation(
-            @RequestHeader("X-User-Id") UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable("friendId") UUID friendId
     ) {
         FriendResponse response = friendService.acceptInvitation(userId, friendId);
@@ -40,7 +41,7 @@ public class FriendController {
 
     @PostMapping("/{friendId}/block")
     public ResponseEntity<Void> blockFriend(
-            @RequestHeader("X-User-Id") UUID userId,
+            @CurrentUser UUID userId,
             @PathVariable("friendId") UUID friendId
     ) {
         friendService.blockFriend(userId, friendId);
@@ -49,7 +50,7 @@ public class FriendController {
 
     @GetMapping
     public ResponseEntity<List<FriendResponse>> getAcceptedFriends(
-            @RequestHeader("X-User-Id") UUID userId
+            @CurrentUser UUID userId
     ) {
         List<FriendResponse> response = friendService.getAcceptedFriends(userId);
         return ResponseEntity.ok(response);
@@ -57,7 +58,7 @@ public class FriendController {
 
     @GetMapping("/pending")
     public ResponseEntity<List<FriendResponse>> getPendingInvitations(
-            @RequestHeader("X-User-Id") UUID userId
+            @CurrentUser UUID userId
     ) {
         List<FriendResponse> response = friendService.getPendingInvitations(userId);
         return ResponseEntity.ok(response);
@@ -65,7 +66,7 @@ public class FriendController {
 
     @GetMapping("/leaderboard")
     public ResponseEntity<FriendLeaderboardResponse> getFriendLeaderboard(
-            @RequestHeader("X-User-Id") UUID userId
+            @CurrentUser UUID userId
     ) {
         FriendLeaderboardResponse response = friendService.getFriendLeaderboard(userId, userId);
         return ResponseEntity.ok(response);

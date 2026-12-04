@@ -1,3 +1,8 @@
+app:
+  auth:
+    # Development-only key. Non-local profiles must supply AUTH_JWT_SECRET.
+    jwt-secret: ${AUTH_JWT_SECRET:2Ah5aOmLiRAbQqG36osb1yJCwr2SyX2UWW6YQB73F9Q=}
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/resource_magnate

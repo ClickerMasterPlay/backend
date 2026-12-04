@@ -1,0 +1,272 @@
+package com.resourcemagnate.app;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.resourcemagnate.app.user.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
+
+import java.net.URI;
+import java.net.http.*;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import com.resourcemagnate.app.auth.AuthRateLimiter;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "app.auth.legacy-x-user-id=false")
+class AuthHttpIntegrationTest {
+    @Value("${local.server.port}") private int port;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private UserRepository users;
+    @Autowired private JwtEncoder encoder;
+    @Autowired private AuthRateLimiter limiter;
+    @Autowired private org.springframework.data.redis.core.StringRedisTemplate redis;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final List<UUID> createdUsers = new ArrayList<>();
+
+    @BeforeEach
+    void resetIpWindows() {
+        limiter.reset("login-ip:127.0.0.1");
+        limiter.reset("refresh-ip:127.0.0.1");
+    }
+
+    @Test
+    void loginAndRefreshReturn429WhenIpWindowIsExhausted() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            limiter.check("login-ip:127.0.0.1");
+            limiter.check("refresh-ip:127.0.0.1");
+        }
+        var login = call("POST", "/auth/login",
+                Map.of("email", "none@example.com", "password", "password123"), null);
+        assertEquals(429, login.statusCode(), login.body());
+        var refresh = call("POST", "/auth/refresh",
+                Map.of("refreshToken", "unknown"), null);
+        assertEquals(429, refresh.statusCode(), refresh.body());
+        assertEquals("RATE_LIMIT_EXCEEDED", mapper.readTree(refresh.body()).get("error_code").asText());
+    }
+
+    @AfterEach
+    void cleanup() {
+        createdUsers.forEach(id -> {
+            redis.opsForZSet().remove(
+                    com.resourcemagnate.app.leaderboard.LeaderboardService.REDIS_KEY, id.toString());
+            users.deleteById(id);
+        });
+    }
+
+    @Test
+    void invitationsReachEmailLookupAndShowCorrectUsersInBothDirections() throws Exception {
+        JsonNode inviter = registered("Inviter");
+        JsonNode recipient = registered("Recipient");
+        String inviterId = inviter.get("userId").asText();
+        String recipientId = recipient.get("userId").asText();
+        String email = users.findById(UUID.fromString(recipientId)).orElseThrow().getEmail();
+
+        var unknown = call("POST", "/friends/invite?email=missing" + UUID.randomUUID()
+                + "%40example.com", null, token(inviter));
+        assertEquals(400, unknown.statusCode(), unknown.body());
+        assertEquals("FRIEND_NOT_FOUND", mapper.readTree(unknown.body()).get("error_code").asText(),
+                "authenticated request must reach email lookup, not be rejected by security");
+
+        var invitation = call("POST", "/friends/invite?email="
+                + java.net.URLEncoder.encode(email.toUpperCase(java.util.Locale.ROOT),
+                        java.nio.charset.StandardCharsets.UTF_8), null, token(inviter));
+        assertEquals(200, invitation.statusCode(), invitation.body());
+        assertEquals(recipientId, mapper.readTree(invitation.body()).get("friendId").asText());
+
+        var pendingResponse = call("GET", "/friends/pending", null, token(recipient));
+        assertEquals(200, pendingResponse.statusCode(), pendingResponse.body());
+        JsonNode pending = mapper.readTree(pendingResponse.body());
+        assertEquals(1, pending.size());
+        assertEquals(inviterId, pending.get(0).get("userId").asText());
+        assertEquals(inviterId, pending.get(0).get("friendId").asText());
+        assertEquals("Inviter", pending.get(0).get("displayName").asText());
+        assertEquals(users.findById(UUID.fromString(inviterId)).orElseThrow().getEmail(),
+                pending.get(0).get("email").asText());
+        assertEquals(0, mapper.readTree(
+                call("GET", "/friends/pending", null, token(inviter)).body()).size());
+
+        var accepted = call("POST", "/friends/" + inviterId + "/accept", null, token(recipient));
+        assertEquals(200, accepted.statusCode(), accepted.body());
+        assertEquals(inviterId, mapper.readTree(accepted.body()).get("friendId").asText());
+        assertEquals(recipientId, mapper.readTree(
+                call("GET", "/friends", null, token(inviter)).body()).get(0).get("friendId").asText());
+        assertEquals(inviterId, mapper.readTree(
+                call("GET", "/friends", null, token(recipient)).body()).get(0).get("friendId").asText());
+
+        // Existing implementation reads friends from the global score cache.
+        // Populate both scores explicitly before checking identity mapping.
+        assertEquals(200, call("POST", "/leaderboard/refresh", null, token(inviter)).statusCode());
+        assertEquals(200, call("POST", "/leaderboard/refresh", null, token(recipient)).statusCode());
+        for (JsonNode account : List.of(inviter, recipient)) {
+            var rankingResponse = call("GET", "/friends/leaderboard", null, token(account));
+            assertEquals(200, rankingResponse.statusCode(), rankingResponse.body());
+            JsonNode ranking = mapper.readTree(rankingResponse.body());
+            assertEquals(account.get("userId"), ranking.get("me").get("userId"));
+            assertEquals(1, ranking.get("friendCount").asInt());
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            ranking.get("top").forEach(entry -> ids.add(entry.get("userId").asText()));
+            assertEquals(java.util.Set.of(inviterId, recipientId), ids);
+        }
+    }
+
+    @Test
+    void documentsUnindexedFriendMissingFromRankingUntilScoreIsRefreshed() throws Exception {
+        JsonNode inviter = registered("UnindexedInviter");
+        JsonNode recipient = registered("UnindexedRecipient");
+        String email = users.findById(UUID.fromString(
+                recipient.get("userId").asText())).orElseThrow().getEmail();
+        assertEquals(200, call("POST", "/friends/invite?email=" + email,
+                null, token(inviter)).statusCode());
+        assertEquals(200, call("POST", "/friends/" + inviter.get("userId").asText() + "/accept",
+                null, token(recipient)).statusCode());
+
+        var response = call("GET", "/friends/leaderboard", null, token(inviter));
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode ranking = mapper.readTree(response.body());
+        assertEquals(1, ranking.get("friendCount").asInt());
+        assertEquals(inviter.get("userId"), ranking.get("me").get("userId"));
+        // Characterization of an existing limitation, NOT the desired behavior:
+        // registration/acceptance don't populate the friend's Redis score.
+        assertEquals(1, ranking.get("top").size(), ranking.toString());
+        assertEquals(inviter.get("userId"), ranking.get("top").get(0).get("userId"));
+    }
+
+    private JsonNode registered(String name) throws Exception {
+        JsonNode guest = guest();
+        var response = call("POST", "/auth/register", Map.of(
+                "email", name + UUID.randomUUID() + "@Example.COM",
+                "password", "password123", "displayName", name), token(guest));
+        assertEquals(200, response.statusCode(), response.body());
+        return mapper.readTree(response.body());
+    }
+
+    @Test
+    void guestJwtAuthenticatesFriendsAndHeaderCannotImpersonateAnotherPlayer() throws Exception {
+        JsonNode guest = guest();
+        JsonNode other = guest();
+        assertEquals(401, call("GET", "/friends", null, null).statusCode());
+        var headerOnly = HttpRequest.newBuilder(uri("/friends"))
+                .header("X-User-Id", guest.get("userId").asText()).GET().build();
+        assertEquals(401, client.send(headerOnly, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(200, call("GET", "/friends", null, token(guest)).statusCode());
+        var spoofed = HttpRequest.newBuilder(uri("/auth/register"))
+                .header("Authorization", "Bearer " + token(guest))
+                .header("X-User-Id", other.get("userId").asText())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of(
+                        "email", UUID.randomUUID() + "@example.com", "password", "password123"))))
+                .build();
+        assertEquals(200, client.send(spoofed, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertFalse(users.findById(UUID.fromString(guest.get("userId").asText())).orElseThrow().isGuest());
+        assertTrue(users.findById(UUID.fromString(other.get("userId").asText())).orElseThrow().isGuest());
+    }
+
+    @Test
+    void registerNormalizesEmailAndLoginIgnoresCase() throws Exception {
+        JsonNode guest = guest();
+        String email = "Case" + UUID.randomUUID() + "@Example.COM";
+        assertEquals(200, call("POST", "/auth/register",
+                Map.of("email", email, "password", "password123"), token(guest)).statusCode());
+        var login = call("POST", "/auth/login",
+                Map.of("email", email.toUpperCase(java.util.Locale.ROOT), "password", "password123"), null);
+        assertEquals(200, login.statusCode(), login.body());
+        JsonNode response = mapper.readTree(login.body());
+        assertEquals(guest.get("userId"), response.get("userId"));
+        assertFalse(response.get("isGuest").asBoolean());
+        assertEquals(email.toLowerCase(java.util.Locale.ROOT),
+                users.findById(UUID.fromString(response.get("userId").asText())).orElseThrow().getEmail());
+        assertEquals(401, call("POST", "/auth/login",
+                Map.of("email", email, "password", "incorrect"), null).statusCode());
+        // Guest refresh credentials are invalidated during account conversion.
+        assertEquals(401, call("POST", "/auth/refresh",
+                Map.of("refreshToken", guest.get("refreshToken").asText()), null).statusCode());
+    }
+
+    @Test
+    void refreshRotatesAndReuseInvalidatesSuccessor() throws Exception {
+        JsonNode guest = guest();
+        var refresh = call("POST", "/auth/refresh",
+                Map.of("refreshToken", guest.get("refreshToken").asText()), null);
+        assertEquals(200, refresh.statusCode(), refresh.body());
+        JsonNode next = mapper.readTree(refresh.body());
+        assertNotEquals(guest.get("refreshToken"), next.get("refreshToken"));
+        assertEquals(200, call("GET", "/friends", null, token(next)).statusCode());
+        assertEquals(401, call("POST", "/auth/refresh",
+                Map.of("refreshToken", guest.get("refreshToken").asText()), null).statusCode());
+        assertEquals(401, call("POST", "/auth/refresh",
+                Map.of("refreshToken", next.get("refreshToken").asText()), null).statusCode());
+    }
+
+    @Test
+    void logoutRevokesRefreshButAccessRemainsValidUntilExpiry() throws Exception {
+        JsonNode guest = guest();
+        Map<String, String> body = Map.of("refreshToken", guest.get("refreshToken").asText());
+        assertEquals(200, call("POST", "/auth/logout", body, null).statusCode());
+        assertEquals(200, call("POST", "/auth/logout", body, null).statusCode());
+        assertEquals(401, call("POST", "/auth/refresh", body, null).statusCode());
+        assertEquals(200, call("GET", "/friends", null, token(guest)).statusCode());
+    }
+
+    @Test
+    void invalidAndExpiredJwtAreRejectedEvenWithLegacyHeader() throws Exception {
+        JsonNode guest = guest();
+        assertEquals(401, call("GET", "/friends", null, "not-a-jwt").statusCode());
+        String valid = token(guest);
+        String[] parts = valid.split("\\.");
+        parts[2] = (parts[2].startsWith("a") ? "b" : "a") + parts[2].substring(1);
+        assertEquals(401, call("GET", "/friends", null, String.join(".", parts)).statusCode());
+        Instant now = Instant.now();
+        String expired = encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().issuer("resource-magnate")
+                        .subject(guest.get("userId").asText())
+                        .issuedAt(now.minusSeconds(600)).expiresAt(now.minusSeconds(300))
+                        .claim("guest", true).build())).getTokenValue();
+        var request = HttpRequest.newBuilder(uri("/friends"))
+                .header("Authorization", "Bearer " + expired)
+                .header("X-User-Id", guest.get("userId").asText()).GET().build();
+        var result = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, result.statusCode());
+        assertEquals("UNAUTHORIZED", mapper.readTree(result.body()).get("error_code").asText());
+        assertEquals("Bearer", result.headers().firstValue("WWW-Authenticate").orElseThrow());
+    }
+
+    private JsonNode guest() throws Exception {
+        var response = call("POST", "/auth/guest", Map.of(), null);
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode guest = mapper.readTree(response.body());
+        createdUsers.add(UUID.fromString(guest.get("userId").asText()));
+        assertEquals("Bearer", guest.get("tokenType").asText());
+        assertEquals(900, guest.get("expiresIn").asInt());
+        return guest;
+    }
+
+    private String token(JsonNode response) {
+        return response.get("accessToken").asText();
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://localhost:" + port + "/api/v1" + path);
+    }
+
+    private HttpResponse<String> call(String method, String path, Object body, String token) throws Exception {
+        var builder = HttpRequest.newBuilder(uri(path));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (body != null) builder.header("Content-Type", "application/json");
+        builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+}

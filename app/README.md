@@ -5,6 +5,11 @@ Backend-приложение на Spring Boot с использованием Po
 Подробные правила игровой логики и интеграции фронтенда с API описаны в
 [`docs/GAMEPLAY_BACKEND_CONTRACT.md`](docs/GAMEPLAY_BACKEND_CONTRACT.md).
 
+Контракт JWT и refresh-токенов: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
+Игровые запросы требуют `Authorization: Bearer <accessToken>`; `X-User-Id`
+по умолчанию больше не принимается. В профилях, отличных от `local`,
+перед запуском задайте `AUTH_JWT_SECRET` (Base64 от случайных 32+ байт).
+
 ## Требования
 
 Перед запуском установи:

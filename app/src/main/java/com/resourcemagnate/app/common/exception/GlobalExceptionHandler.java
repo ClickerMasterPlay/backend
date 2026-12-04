@@ -47,6 +47,11 @@ public class GlobalExceptionHandler {
                 request.getRequestURI(), ex.getMessage());
 
         HttpStatus status = switch (ex.getErrorCode()) {
+            case "UNAUTHORIZED", "INVALID_CREDENTIALS", "INVALID_REFRESH_TOKEN", "REFRESH_TOKEN_EXPIRED",
+                    "REFRESH_TOKEN_REUSED" ->
+                    HttpStatus.UNAUTHORIZED;
+            case "FORBIDDEN" ->
+                    HttpStatus.FORBIDDEN;
             case "USER_NOT_FOUND", "PROGRESS_NOT_FOUND", "PRODUCT_NOT_FOUND",
                     "MACHINE_NOT_OWNED", "TOOL_NOT_OWNED", "CHALLENGE_NOT_FOUND" ->
                     HttpStatus.NOT_FOUND;

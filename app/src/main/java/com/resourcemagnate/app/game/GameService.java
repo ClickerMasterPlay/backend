@@ -48,7 +48,7 @@ public class GameService {
     @Transactional
     public BlockStateDto getCurrentBlock(UUID userId) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
 
         User user = userRepository.findById(userId)

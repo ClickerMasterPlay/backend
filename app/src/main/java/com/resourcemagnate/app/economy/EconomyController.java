@@ -1,5 +1,7 @@
 package com.resourcemagnate.app.economy;
 
+import com.resourcemagnate.app.auth.CurrentUser;
+
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.economy.dto.BalanceResponse;
 import lombok.RequiredArgsConstructor;
@@ -17,10 +19,10 @@ public class EconomyController {
 
     @GetMapping("/balance")
     public ResponseEntity<BalanceResponse> balance(
-            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+            @CurrentUser UUID userId
     ) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
         return ResponseEntity.ok(economyService.getBalance(userId));
     }

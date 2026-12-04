@@ -169,7 +169,7 @@ public class DailyRewardService {
 
     private void validateClaim(UUID userId, UUID idempotencyKey) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
         if (idempotencyKey == null) {
             throw new BusinessException("VALIDATION_ERROR", "Idempotency-Key is required");
@@ -178,7 +178,7 @@ public class DailyRewardService {
 
     private void requireUser(UUID userId) {
         if (userId == null) {
-            throw new BusinessException("VALIDATION_ERROR", "X-User-Id is required");
+            throw new BusinessException("VALIDATION_ERROR", "Authentication is required");
         }
         if (!userRepository.existsById(userId)) {
             throw new BusinessException("USER_NOT_FOUND", "User not found");
