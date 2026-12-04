@@ -45,14 +45,16 @@ class InventoryAndMachineServiceTest {
 
     private InventoryService inventoryService;
     private MachineCollectionService collectionService;
+    private ProductCatalogService catalog;
+    private EconomyService economyService;
     private UUID userId;
     private PlayerProgress progress;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        ProductCatalogService catalog = new ProductCatalogService();
-        EconomyService economyService = new EconomyService(
+        catalog = new ProductCatalogService();
+        economyService = new EconomyService(
                 userRepository, progressRepository, ledgerRepository
         );
         inventoryService = new InventoryService(
@@ -139,8 +141,55 @@ class InventoryAndMachineServiceTest {
         assertEquals(22L, response.collectedResources().get("stone"));
         assertEquals(22L, response.balance().resources().get("stone"));
         assertEquals(NOW.minusSeconds(180), machine.getLastCollectedAt());
+        // Credit window ends at the same boundary as the cursor: 8100s - 180s
+        // = 7920s at 36000 credits/hour (10/s) — not the full 8100s to `now`.
+        assertEquals(79_200L, response.collectedCredits());
+        assertEquals(100L + 79_200L, response.balance().credits());
         verify(progressRepository).saveAndFlush(progress);
         verify(machineRepository).saveAll(List.of(machine));
+    }
+
+    @Test
+    void collect_shouldNotPayTheSameCreditWindowTwiceAcrossCollections() {
+        // basic_miner: 1 stone per 360s, 36000 credits/hour = 10/second.
+        // Collecting every 700s must credit each instant exactly once: the
+        // credit window ends at the resource boundary (the cursor), never at
+        // `now` — otherwise the tail [boundary, now] is credited now and
+        // again on the next collect, whose window restarts from the cursor.
+        Instant t0 = NOW.minusSeconds(700);
+        InventoryMachine machine = machine(t0);
+        when(userRepository.existsById(userId)).thenReturn(true);
+        when(machineRepository.findAllByUserIdForUpdate(userId))
+                .thenReturn(List.of(machine));
+        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.saveAndFlush(progress)).thenReturn(progress);
+
+        // Collect #1 at t0+700s: 1 stone (360s), cursor -> t0+360s.
+        MachineCollectionResponse first =
+                serviceAt(t0.plusSeconds(700)).collect(userId);
+
+        assertEquals(1L, first.collectedResources().get("stone"));
+        assertEquals(3_600L, first.collectedCredits()); // 360s * 10/s, not 7000
+        assertEquals(t0.plusSeconds(360), machine.getLastCollectedAt());
+
+        // Collect #2 at t0+1400s: window [t0+360, t0+1400] = 1040s -> 2 stones,
+        // cursor -> t0+1080s. Credits cover only [t0+360, t0+1080] = 720s —
+        // the 320s tail stays pending for the next collect instead of being
+        // paid a second time.
+        MachineCollectionResponse second =
+                serviceAt(t0.plusSeconds(1_400)).collect(userId);
+
+        assertEquals(2L, second.collectedResources().get("stone"));
+        assertEquals(7_200L, second.collectedCredits()); // 720s * 10/s, not 10400
+        assertEquals(t0.plusSeconds(1_080), machine.getLastCollectedAt());
+
+        // Invariant: total credited time == cursor advancement, i.e. no
+        // instant was paid twice (buggy code: 7000 + 10400 = 17400 > 14000
+        // for 1400s of real time).
+        long creditedSeconds =
+                (first.collectedCredits() + second.collectedCredits()) / 10;
+        assertEquals(1_080L, creditedSeconds);
+        assertEquals(100L + 10_800L, progress.getCredits());
     }
 
     @Test
@@ -231,5 +280,17 @@ class InventoryAndMachineServiceTest {
         machine.setInstalled(true);
         machine.setInstalledAt(lastCollectedAt);
         return machine;
+    }
+
+    /** Collection service pinned to a specific instant (multi-step scenarios). */
+    private MachineCollectionService serviceAt(Instant instant) {
+        return new MachineCollectionService(
+                userRepository,
+                progressRepository,
+                machineRepository,
+                catalog,
+                economyService,
+                Clock.fixed(instant, ZoneOffset.UTC)
+        );
     }
 }

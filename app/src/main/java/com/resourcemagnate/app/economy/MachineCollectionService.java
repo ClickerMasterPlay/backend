@@ -53,7 +53,8 @@ public class MachineCollectionService {
             if (!machine.isInstalled()) {
                 continue;
             }
-            collectFromMachine(machine, progress, now, collectedResources, collectedCredits);
+            collectFromMachine(machine, progress, now, false,
+                    collectedResources, collectedCredits);
         }
 
         if (!collectedResources.isEmpty() || collectedCredits.get() > 0) {
@@ -101,13 +102,15 @@ public class MachineCollectionService {
 
         PlayerProgress progress = getProgress(userId);
         Instant now = clock.instant();
-        // Collect any remaining production before uninstalling
+        // Collect any remaining production before uninstalling. This is the
+        // final settlement: the machine stops at `now`, so credits are paid
+        // through `now` (see collectFromMachine).
         Map<String, Long> uninstallResources = new HashMap<>();
         AtomicLong uninstallCredits = new AtomicLong(0L);
-        collectFromMachine(machine, progress, now, uninstallResources, uninstallCredits);
+        collectFromMachine(machine, progress, now, true,
+                uninstallResources, uninstallCredits);
 
         machine.setInstalled(false);
-        machine.setLastCollectedAt(now);
         // Save progress only if something was collected
         if (!uninstallResources.isEmpty() || uninstallCredits.get() > 0) {
             progressRepository.saveAndFlush(progress);
@@ -121,6 +124,7 @@ public class MachineCollectionService {
             InventoryMachine machine,
             PlayerProgress progress,
             Instant now,
+            boolean finalSettlement,
             Map<String, Long> collectedResources,
             AtomicLong collectedCredits
     ) {
@@ -134,33 +138,43 @@ public class MachineCollectionService {
                         product.productionPerHour()
                 );
 
-        if (accrual.amount() == 0) {
-            return;
+        // Resources accrue in whole units only. amount == 0 means no full
+        // unit yet: the cursor must not move and nothing is paid — except
+        // the final settlement below, which still owes the credit tail.
+        if (accrual.amount() > 0) {
+            // Collect resources (stone, etc.) and write ledger entry
+            economyService.addResource(
+                    progress, product.producedResource(), accrual.amount()
+            );
+            // Write ledger for resource accrual
+            economyService.recordResourceOperation(
+                    machine.getUserId(),
+                    LedgerOperationType.OFFLINE_REWARD,
+                    product.producedResource(),
+                    accrual.amount(),
+                    progress.getCredits()
+            );
+            collectedResources.merge(
+                    product.producedResource(),
+                    accrual.amount(),
+                    Math::addExact
+            );
         }
 
-        // Collect resources (stone, etc.) and write ledger entry
-        economyService.addResource(
-                progress, product.producedResource(), accrual.amount()
-        );
-        // Write ledger for resource accrual
-        economyService.recordResourceOperation(
-                machine.getUserId(),
-                LedgerOperationType.OFFLINE_REWARD,
-                product.producedResource(),
-                accrual.amount(),
-                progress.getCredits()
-        );
-        collectedResources.merge(
-                product.producedResource(),
-                accrual.amount(),
-                Math::addExact
-        );
-
-        // Collect credits if configured and write ledger entry
+        // Collect credits if configured and write ledger entry.
+        // The credit window must end exactly where the cursor advances to:
+        //   - regular collect: accrual.collectedThrough() — the same boundary
+        //     stored in lastCollectedAt below. Ending it at `now` would leave
+        //     the tail [collectedThrough, now] unpaid-but-credited here and
+        //     then pay it again on the next collect (cursor starts from
+        //     collectedThrough) — an unbounded source of duplicate credits.
+        //   - final settlement (uninstall): `now`, because the machine stops
+        //     and the cursor is reset to `now` — nothing will be paid later.
+        Instant creditWindowEnd = finalSettlement ? now : accrual.collectedThrough();
         if (product.creditsPerHour() != null && product.creditsPerHour() > 0) {
             long creditsAccrued = MachineProductionCalculator.calculate(
                     machine.getLastCollectedAt(),
-                    now,
+                    creditWindowEnd,
                     product.creditsPerHour()
             ).amount();
             if (creditsAccrued > 0) {
@@ -179,7 +193,9 @@ public class MachineCollectionService {
             }
         }
 
-        machine.setLastCollectedAt(accrual.collectedThrough());
+        // The cursor lands exactly at the credit window end: the resource
+        // boundary for a regular collect, `now` for the final settlement.
+        machine.setLastCollectedAt(creditWindowEnd);
     }
 
     private MachineStateResponse machineState(
