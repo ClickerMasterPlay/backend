@@ -159,14 +159,16 @@ public class GameService {
         // Избыточный урон не дает дополнительной награды (protects against overkill).
         long effectiveDamage = Math.min(damage, remainingHp);
 
-        // Формула награды: proportionalная EffectiveDamage × rewardCredits / maxHp × clickPower × toolMultiplier.
-        // При effectiveDamage = maxHp дает ровно rewardCredits.
-        // При effectiveDamage < maxHp — пропорционально меньше.
-        // Избыточный урон не дает бонуса (overkill protection).
-        double clickCreditFactor = (double) effectiveDamage * destroyedBlockType.getRewardCredits()
-                / destroyedBlockType.getMaxHp() * clickPower * toolMultiplier;
-
-        long clickCredits = (long) Math.ceil(clickCreditFactor);
+        // rewardCredits is the total reward for a block. Click power and tool
+        // multiplier are already reflected in effectiveDamage.
+        long rewardCredits = destroyedBlockType.getRewardCredits() == null
+                ? 0L : destroyedBlockType.getRewardCredits();
+        if (rewardCredits < 0 || destroyedBlockType.getMaxHp() <= 0) {
+            throw new IllegalStateException("Invalid block credit reward");
+        }
+        long clickCredits = (long) Math.ceil(
+                (double) effectiveDamage * rewardCredits / destroyedBlockType.getMaxHp()
+        );
 
         if (damage < remainingHp) {
             currentBlock.setCurrentHp((int) (remainingHp - damage));
@@ -202,10 +204,7 @@ public class GameService {
             return response;
         }
 
-        // Блок уничтожен: начисляем награду за клики ЭТОЙ пачки + награду за уничтожение блока
-        // Блок уничтожен: начисляем награду за клики ЭТОЙ пачки (на основе effectiveDamage).
-        // Дополнительный бонус за.destroyedBlock не добавляется отдельно —RewardCredits
-        // распределяются proportionally по кликам, поэтому double-counting не происходит.
+        // No additional reward on destruction: credits were awarded for effective damage.
         long totalCredits = clickCredits;
 
         economyService.creditCredits(progress, totalCredits);
