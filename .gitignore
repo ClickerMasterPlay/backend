@@ -1,0 +1,19 @@
+# IntelliJ IDEA
+.idea/
+*.iml
+out/
+
+# Gradle
+.gradle/
+build/
+
+# Scratch / temporary files
+*.txt
+10.'
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
