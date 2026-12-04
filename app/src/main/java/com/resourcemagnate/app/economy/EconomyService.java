@@ -131,7 +131,12 @@ public class EconomyService {
         entry.setId(UUID.randomUUID());
         entry.setUserId(userId);
         entry.setOperationType(operationType);
-        entry.setAmount(resourceAmount);
+        // amount — это дельта КРЕДИТОВ. Операция, начисляющая только ресурс,
+        // баланс кредитов не меняет, поэтому amount = 0; количество ресурса
+        // хранится исключительно в resource_amount. Раньше сюда писалось
+        // количество ресурса, из-за чего SUM(amount) по ledger не
+        // восстанавливал баланс кредитов (V9 backfill уже использует SUM(amount)).
+        entry.setAmount(0L);
         entry.setResourceCode(resourceCode);
         entry.setResourceAmount(resourceAmount);
         entry.setBalanceAfter(creditBalanceAfter);

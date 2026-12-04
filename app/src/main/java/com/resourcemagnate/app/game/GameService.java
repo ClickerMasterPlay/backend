@@ -224,6 +224,15 @@ public class GameService {
                 && resourceAmount > 0) {
             economyService.addResource(progress, resourceCode, resourceAmount);
             earnedResources.put(resourceCode, (long) resourceAmount);
+            // Добыча ресурсов блоком — основной источник ресурсов в игре,
+            // обязано отражаться в ledger наравне с начислением кредитов.
+            economyService.recordResourceOperation(
+                    userId,
+                    LedgerOperationType.CLICK_REWARD,
+                    resourceCode,
+                    resourceAmount,
+                    progress.getCredits()
+            );
         }
 
         progressRepository.save(progress);

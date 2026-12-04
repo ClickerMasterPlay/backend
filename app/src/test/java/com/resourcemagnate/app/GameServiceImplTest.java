@@ -277,6 +277,14 @@ class GameServiceImplTest {
                 null,
                 110L
         );
+        // Resource drop must be ledgered too, with amount = credits delta (0).
+        verify(economyService).recordResourceOperation(
+                userId,
+                LedgerOperationType.CLICK_REWARD,
+                "stone",
+                2L,
+                110L
+        );
     }
 
     @Test
