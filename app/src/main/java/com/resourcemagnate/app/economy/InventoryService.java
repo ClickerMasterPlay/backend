@@ -66,13 +66,12 @@ public class InventoryService {
                             ? MachineProductionCalculator.calculate(
                                     item.getLastCollectedAt(),
                                     now,
-                                    product.productionPerHour()
+                                    product.creditsPerHour()
                             ).amount()
                             : 0L;
                     return new InventoryMachineResponse(
                             item.getMachineCode(),
-                            product.producedResource(),
-                            product.productionPerHour(),
+                            product.creditsPerHour(),
                             collectable,
                             item.isInstalled(),
                             item.getInstalledAt(),

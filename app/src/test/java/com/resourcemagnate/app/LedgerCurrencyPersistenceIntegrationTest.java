@@ -22,47 +22,47 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 @SpringBootTest
 @Transactional
-class LedgerResourcePersistenceIntegrationTest {
+class LedgerCurrencyPersistenceIntegrationTest {
 
     @Autowired private AuthService authService;
     @Autowired private EconomyService economyService;
     @Autowired private LedgerRepository ledgerRepository;
 
     @Test
-    void resourceAccrualMustNotPolluteCreditAmountColumn() {
+    void diamondAccrualMustNotPolluteCreditAmountColumn() {
         UUID userId = authService.createGuest().getUserId();
 
-        economyService.recordResourceOperation(
-                userId, LedgerOperationType.OFFLINE_REWARD, "stone", 240L, 500L
+        economyService.recordDiamondOperation(
+                userId, LedgerOperationType.OFFLINE_REWARD, 240L, 500L, 240L
         );
         economyService.recordCurrencyOperation(
                 userId, LedgerOperationType.CLICK_REWARD, 100L,
-                null, "stone", null, 600L
+                null, "stone", null, 600L, 240L
         );
 
         LedgerEntry resourceRow = ledgerRepository.findAll().stream()
-                .filter(e -> "stone".equals(e.getResourceCode()))
+                .filter(e -> userId.equals(e.getUserId()) && e.getDiamondAmount() > 0)
                 .findFirst().orElseThrow();
         assertEquals(0L, resourceRow.getAmount());
-        assertEquals(240L, resourceRow.getResourceAmount());
+        assertEquals(240L, resourceRow.getDiamondAmount());
 
         long creditDelta = ledgerRepository.findAll().stream()
-                .filter(e -> e.getResourceCode() == null)
+                .filter(e -> userId.equals(e.getUserId()))
                 .mapToLong(LedgerEntry::getAmount).sum();
         assertEquals(100L, creditDelta);
     }
 
     @Test
-    void databaseRejectsResourceRowWithCreditAmount() {
+    void databaseRejectsNegativeDiamondBalanceAfter() {
         UUID userId = authService.createGuest().getUserId();
 
         LedgerEntry invalid = new LedgerEntry();
         invalid.setId(UUID.randomUUID());
         invalid.setUserId(userId);
         invalid.setOperationType(LedgerOperationType.OFFLINE_REWARD);
-        invalid.setAmount(240L); // forbidden: credit amount on a resource row
-        invalid.setResourceCode("stone");
-        invalid.setResourceAmount(240L);
+        invalid.setAmount(0L);
+        invalid.setDiamondAmount(240L);
+        invalid.setDiamondsBalanceAfter(-1L);
         invalid.setBalanceAfter(0L);
 
         assertThrows(Exception.class, () -> ledgerRepository.saveAndFlush(invalid));

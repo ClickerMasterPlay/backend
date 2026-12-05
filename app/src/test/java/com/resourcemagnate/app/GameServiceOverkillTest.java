@@ -63,13 +63,17 @@ class GameServiceOverkillTest {
         progress.setUserId(userId);
         progress.setCredits(100L);
         progress.setClickPower(1.0);
-        progress.setResources(Map.of());
+        progress.setDiamonds(0L);
+        lenient().when(economy.toBalance(any())).thenAnswer(invocation -> {
+            PlayerProgress p = invocation.getArgument(0);
+            return new com.resourcemagnate.app.economy.dto.BalanceResponse(p.getCredits(), p.getDiamonds());
+        });
         stone = new BlockType();
         stone.setCode("stone");
         stone.setRarity(BlockRarity.COMMON);
         stone.setMaxHp(10);
         stone.setRewardCredits(10L);
-        stone.setRewardAmount(0);
+        stone.setRewardDiamonds(0L);
         block = new CurrentBlock();
         block.setUser(user);
         block.setBlockType(stone);
@@ -100,7 +104,7 @@ class GameServiceOverkillTest {
                 iron.setRarity(BlockRarity.UNCOMMON);
                 iron.setMaxHp(25);
                 iron.setRewardCredits(25L);
-                iron.setRewardAmount(0);
+                iron.setRewardDiamonds(0L);
                 return Optional.of(iron);
             });
         }
@@ -115,7 +119,7 @@ class GameServiceOverkillTest {
         assertEquals(110L, response.balance().credits());
         verify(challenges).recordClickBatch(userId, 10, 1L, 10L);
         verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
-                eq(10L), isNull(), eq("stone"), isNull(), eq(110L));
+                eq(10L), isNull(), eq("stone"), isNull(), eq(110L), eq(0L));
     }
 
     @Test
@@ -139,7 +143,7 @@ class GameServiceOverkillTest {
         assertEquals("iron", response.block().type());
         assertEquals(17, response.block().currentHp());
         verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
-                eq(2L), isNull(), eq("stone"), isNull(), eq(102L));
+                eq(2L), isNull(), eq("stone"), isNull(), eq(102L), eq(0L));
     }
 
     @Test

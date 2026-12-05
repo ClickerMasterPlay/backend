@@ -5,9 +5,7 @@ import com.resourcemagnate.app.game.model.CurrentBlock;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -18,10 +16,10 @@ import java.util.function.Function;
 public final class BlockDamageCalculator {
     private BlockDamageCalculator() {}
 
-    public record Reward(String blockCode, long credits, String resourceCode, long resourceAmount) {}
+    public record Reward(String blockCode, long credits, long diamonds) {}
 
     public record Result(BlockType type, int currentHp, int maxHp, long destroyed,
-                         long credits, Map<String, Long> resources, List<Reward> rewards) {}
+                         long credits, long diamonds, List<Reward> rewards) {}
 
     public static Result calculate(CurrentBlock current, long brokenBefore, long damage,
                                    Function<String, BlockType> types) {
@@ -77,7 +75,7 @@ public final class BlockDamageCalculator {
     private static void validate(BlockType type) {
         if (type == null || type.getMaxHp() == null || type.getMaxHp() <= 0
                 || rewardCredits(type) < 0
-                || (type.getRewardAmount() != null && type.getRewardAmount() < 0)) {
+                || type.getRewardDiamonds() == null || type.getRewardDiamonds() < 0) {
             throw new IllegalStateException("Invalid block configuration");
         }
     }
@@ -92,23 +90,21 @@ public final class BlockDamageCalculator {
 
     private static final class Rewards {
         private long credits;
-        private final Map<String, Long> resources = new HashMap<>();
+        private long diamonds;
         private final List<Reward> entries = new ArrayList<>();
 
         void add(BlockType type, long creditAmount, long destroyed) {
-            String code = type.getRewardResource();
-            long amount = code == null || code.isBlank() || type.getRewardAmount() == null
-                    ? 0 : Math.multiplyExact(destroyed, (long) type.getRewardAmount());
+            long amount = Math.multiplyExact(destroyed, type.getRewardDiamonds());
             credits = Math.addExact(credits, creditAmount);
-            if (amount > 0) resources.merge(code, amount, Math::addExact);
+            diamonds = Math.addExact(diamonds, amount);
             if (creditAmount > 0 || amount > 0) {
-                entries.add(new Reward(type.getCode(), creditAmount, code, amount));
+                entries.add(new Reward(type.getCode(), creditAmount, amount));
             }
         }
 
         Result result(BlockType type, int hp, int maxHp, long destroyed) {
             return new Result(type, hp, maxHp, destroyed, credits,
-                    Map.copyOf(resources), List.copyOf(entries));
+                    diamonds, List.copyOf(entries));
         }
     }
 }

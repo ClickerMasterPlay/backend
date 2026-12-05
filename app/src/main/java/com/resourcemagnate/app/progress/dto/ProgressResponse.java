@@ -7,7 +7,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 @Data
@@ -21,7 +20,7 @@ public class ProgressResponse {
     private String displayName;
     private Long credits;
     private Double clickPower;
-    private Map<String, Object> resources;
+    private Long diamonds;
     private String equippedToolCode;
     private Instant lastSeenAt;
 

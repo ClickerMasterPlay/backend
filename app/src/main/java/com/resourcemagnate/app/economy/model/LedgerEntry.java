@@ -39,11 +39,12 @@ public class LedgerEntry {
     @Column(name = "purchase_id")
     private UUID purchaseId;
 
-    @Column(name = "resource_code", length = 32)
-    private String resourceCode;
+    @Column(name = "diamond_amount", nullable = false)
+    private Long diamondAmount = 0L;
 
-    @Column(name = "resource_amount")
-    private Long resourceAmount;
+    /** Null only on historical entries whose diamond balance was not recorded. */
+    @Column(name = "diamonds_balance_after")
+    private Long diamondsBalanceAfter;
 
     @Column(name = "balance_after", nullable = false)
     private Long balanceAfter;

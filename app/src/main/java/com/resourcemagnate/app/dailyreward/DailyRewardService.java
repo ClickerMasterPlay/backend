@@ -22,7 +22,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -88,16 +87,14 @@ public class DailyRewardService {
         }
 
         int claimedDay = dailyProgress.getCycleDay();
-        Map<String, Long> reward = catalog.rewardFor(claimedDay);
-        long grantedCredits = reward.getOrDefault(DailyRewardCatalog.CREDITS, 0L);
-        long grantedDiamonds = reward.getOrDefault(DailyRewardCatalog.DIAMOND, 0L);
+        var reward = catalog.rewardFor(claimedDay);
+        long grantedCredits = reward.credits();
+        long grantedDiamonds = reward.diamonds();
         if (grantedCredits > 0) {
             economyService.creditCredits(player, grantedCredits);
         }
-        Map<String, Long> grantedResources = grantedDiamonds > 0
-                ? Map.of(DailyRewardCatalog.DIAMOND, grantedDiamonds) : Map.of();
         if (grantedDiamonds > 0) {
-            economyService.addResource(player, DailyRewardCatalog.DIAMOND, grantedDiamonds);
+            economyService.creditDiamonds(player, grantedDiamonds);
         }
         playerProgressRepository.saveAndFlush(player);
 
@@ -115,11 +112,10 @@ public class DailyRewardService {
         var balance = economyService.toBalance(player);
         DailyRewardClaimResponse response = new DailyRewardClaimResponse(
                 claimedDay,
-                grantedResources,
-                balance.resources(),
                 dailyProgress.getCycleDay(),
                 nextResetAt(today),
                 grantedCredits,
+                grantedDiamonds,
                 balance
         );
 
@@ -137,12 +133,12 @@ public class DailyRewardService {
         if (grantedCredits > 0) {
             economyService.recordCurrencyOperation(
                     userId, LedgerOperationType.DAILY_REWARD, grantedCredits,
-                    null, null, null, player.getCredits());
+                    null, null, null, player.getCredits(), player.getDiamonds());
         }
         if (grantedDiamonds > 0) {
-            economyService.recordResourceOperation(
-                    userId, LedgerOperationType.DAILY_REWARD, DailyRewardCatalog.DIAMOND,
-                    grantedDiamonds, player.getCredits());
+            economyService.recordDiamondOperation(
+                    userId, LedgerOperationType.DAILY_REWARD,
+                    grantedDiamonds, player.getCredits(), player.getDiamonds());
         }
         return response;
     }

@@ -27,11 +27,10 @@ public class BlockType {
     private Integer maxHp;
 
     @Column(name = "reward_credits", nullable = false)
+    @Builder.Default
     private Long rewardCredits = 0L;
 
-    @Column(name = "reward_resource", length = 32)
-    private String rewardResource;
-
-    @Column(name = "reward_amount", nullable = false)
-    private Integer rewardAmount = 0;
+    @Column(name = "reward_diamonds", nullable = false)
+    @Builder.Default
+    private Long rewardDiamonds = 0L;
 }

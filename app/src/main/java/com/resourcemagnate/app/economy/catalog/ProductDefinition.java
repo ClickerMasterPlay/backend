@@ -8,8 +8,6 @@ public record ProductDefinition(
         long price,
         Double clickPowerIncrease,
         Double toolMultiplier,
-        Long productionPerHour,
-        String producedResource,
         Long creditsPerHour,
         String effect
 ) {

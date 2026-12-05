@@ -17,6 +17,6 @@ public class LeaderboardEntry {
     private String displayName;
     private Long score;
     private Long credits;
-    private Long totalResourcesValue;
+    private Long diamonds;
     private Double clickPower;
 }

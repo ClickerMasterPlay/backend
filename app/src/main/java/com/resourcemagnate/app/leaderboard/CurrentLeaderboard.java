@@ -29,8 +29,8 @@ public class CurrentLeaderboard {
     @Column(name = "credits", nullable = false)
     private Long credits;
 
-    @Column(name = "total_resources_value", nullable = false)
-    private Long totalResourcesValue;
+    @Column(name = "diamonds", nullable = false)
+    private Long diamonds;
 
     @Column(name = "click_power", nullable = false)
     private Double clickPower;

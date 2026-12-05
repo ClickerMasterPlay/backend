@@ -4,9 +4,8 @@ import java.time.Instant;
 
 public record InventoryMachineResponse(
         String machineCode,
-        String resourceCode,
-        long productionPerHour,
-        long collectableAmount,
+        long creditsPerHour,
+        long collectableCredits,
         boolean installed,
         Instant installedAt,
         Instant acquiredAt,

@@ -104,15 +104,18 @@ class GameServiceImplTest {
         progress.setCredits(100L);
         progress.setClickPower(1.0);
         progress.setEquippedToolCode(null);
-        progress.setResources(Map.of());
+        progress.setDiamonds(0L);
 
         blockType = new BlockType();
         blockType.setCode("stone");
         blockType.setRarity(BlockRarity.COMMON);
         blockType.setMaxHp(10);
         blockType.setRewardCredits(10L); // base = 1.0
-        blockType.setRewardResource(null);
-        blockType.setRewardAmount(0);
+        blockType.setRewardDiamonds(0L);
+        lenient().when(economyService.toBalance(any())).thenAnswer(invocation -> {
+            PlayerProgress p = invocation.getArgument(0);
+            return new com.resourcemagnate.app.economy.dto.BalanceResponse(p.getCredits(), p.getDiamonds());
+        });
 
         currentBlock = new CurrentBlock();
         currentBlock.setUserId(userId);
@@ -273,8 +276,7 @@ class GameServiceImplTest {
     void processClickBatch_shouldRewardDestroyedBlockAndWriteLedger() {
         currentBlock.setCurrentHp(10);
         blockType.setRewardCredits(10L); // base = 1.0
-        blockType.setRewardResource("stone");
-        blockType.setRewardAmount(2);
+        blockType.setRewardDiamonds(2L);
         ClickBatchRequest request = new ClickBatchRequest(batchId, 10);
 
         stubAcceptedClick(request);
@@ -288,12 +290,11 @@ class GameServiceImplTest {
         }).when(economyService).creditCredits(any(PlayerProgress.class), anyLong());
         doAnswer(invocation -> {
             PlayerProgress target = invocation.getArgument(0);
-            String code = invocation.getArgument(1);
-            long amount = invocation.getArgument(2);
-            target.setResources(Map.of(code, amount));
+            long amount = invocation.getArgument(1);
+            target.setDiamonds(target.getDiamonds() + amount);
             return null;
-        }).when(economyService).addResource(
-                any(PlayerProgress.class), anyString(), anyLong()
+        }).when(economyService).creditDiamonds(
+                any(PlayerProgress.class), anyLong()
         );
 
         ClickBatchResponse response = gameService.processClickBatch(userId, request);
@@ -303,9 +304,9 @@ class GameServiceImplTest {
         // 10 credits for the effective damage (no overkill bonus)
         // destroy reward is not added separately (single semantics)
         assertEquals(10L, response.rewards().credits());
-        assertEquals(2L, response.rewards().resources().get("stone"));
+        assertEquals(2L, response.rewards().diamonds());
         assertEquals(110L, response.balance().credits());
-        assertEquals(2L, response.balance().resources().get("stone"));
+        assertEquals(2L, response.balance().diamonds());
         verify(progressRepository).save(progress);
         verify(challengeService).recordClickBatch(userId, 10, 1L, 10L);
         verify(economyService).recordCurrencyOperation(
@@ -315,15 +316,14 @@ class GameServiceImplTest {
                 null,
                 "stone",
                 null,
-                110L
+                110L, 0L
         );
         // Resource drop must be ledgered too, with amount = credits delta (0).
-        verify(economyService).recordResourceOperation(
+        verify(economyService).recordDiamondOperation(
                 userId,
                 LedgerOperationType.CLICK_REWARD,
-                "stone",
                 2L,
-                110L
+                110L, 2L
         );
     }
 

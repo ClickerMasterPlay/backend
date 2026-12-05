@@ -63,23 +63,23 @@ class DailyRewardPersistenceIntegrationTest {
         var status = dailyRewardService.status(userId);
         assertEquals(10L, first.grantedCredits());
         assertEquals(10L, first.balance().credits());
-        assertEquals(Map.of(), first.grantedResources());
-        assertEquals(Map.of(), first.resources());
+        assertEquals(0L, first.grantedDiamonds());
+        assertEquals(0L, first.balance().diamonds());
         assertEquals(10L, players.findByUserId(userId).orElseThrow().getCredits());
         assertEquals(first, replay);
         assertEquals(2, first.nextCycleDay());
         assertFalse(status.available());
-        assertEquals(Map.of("diamond", 1L), status.reward());
+        assertEquals(new com.resourcemagnate.app.economy.dto.BalanceResponse(0, 1), status.reward());
         var storedReward = claims.findByIdempotencyKey(key).orElseThrow().getRewardJson();
         assertEquals(10L, storedReward.get("credits").asLong());
         assertFalse(storedReward.has("stone"));
         assertLedger(10, 0);
     }
 
-    private void prepare(int day, long credits, Map<String, Object> resources) {
+    private void prepare(int day, long credits, long diamonds) {
         var player = players.findByUserId(userId).orElseThrow();
         player.setCredits(credits);
-        player.setResources(resources);
+        player.setDiamonds(diamonds);
         players.saveAndFlush(player);
         var progress = new DailyRewardProgress();
         progress.setUserId(userId);
@@ -91,27 +91,21 @@ class DailyRewardPersistenceIntegrationTest {
         assertEquals(credits, jdbc.queryForObject(
                 "SELECT COALESCE(SUM(amount),0) FROM ledger WHERE user_id = ?", Long.class, userId));
         assertEquals(diamonds, jdbc.queryForObject("""
-                SELECT COALESCE(SUM(resource_amount),0) FROM ledger
-                 WHERE user_id = ? AND resource_code = 'diamond'
-                """, Long.class, userId));
-        assertEquals(0L, jdbc.queryForObject("""
-                SELECT COUNT(*) FROM ledger WHERE user_id = ?
-                 AND resource_code IS NOT NULL AND (resource_code <> 'diamond' OR amount <> 0)
+                SELECT COALESCE(SUM(diamond_amount),0) FROM ledger WHERE user_id = ?
                 """, Long.class, userId));
     }
 
     @Test
     void mixedDayCreditsCurrencyAndOnlyAddsDiamondsToResources() {
-        prepare(3, 100, Map.of("diamond", 2L));
+        prepare(3, 100, 2);
         var response = dailyRewardService.claim(userId, UUID.randomUUID());
         assertEquals(15L, response.grantedCredits());
         assertEquals(115L, response.balance().credits());
-        assertEquals(Map.of("diamond", 1L), response.grantedResources());
-        assertEquals(Map.of("diamond", 3L), response.resources());
+        assertEquals(1L, response.grantedDiamonds());
+        assertEquals(3L, response.balance().diamonds());
         var saved = players.findByUserId(userId).orElseThrow();
         assertEquals(115L, saved.getCredits());
-        assertEquals(3L, ((Number) saved.getResources().get("diamond")).longValue());
-        assertFalse(saved.getResources().containsKey("stone"));
+        assertEquals(3L, saved.getDiamonds());
         assertLedger(15, 1);
         assertEquals(0L, jdbc.queryForObject("""
                 SELECT COALESCE((SELECT credits_earned FROM challenge_progress WHERE user_id = ?),0)
@@ -120,11 +114,11 @@ class DailyRewardPersistenceIntegrationTest {
 
     @Test
     void diamondOnlyDayPreservesCurrencyBalance() {
-        prepare(2, 100, Map.of());
+        prepare(2, 100, 0);
         var response = dailyRewardService.claim(userId, UUID.randomUUID());
         assertEquals(0L, response.grantedCredits());
         assertEquals(100L, response.balance().credits());
-        assertEquals(Map.of("diamond", 1L), response.resources());
+        assertEquals(1L, response.balance().diamonds());
         assertEquals(100L, players.findByUserId(userId).orElseThrow().getCredits());
         assertLedger(0, 1);
     }
@@ -140,9 +134,9 @@ class DailyRewardPersistenceIntegrationTest {
             var response = new TransactionTemplate(transactions).execute(
                     status -> service.claim(userId, key));
             earnedCredits += response.grantedCredits();
-            earnedDiamonds += response.grantedResources().getOrDefault("diamond", 0L);
+            earnedDiamonds += response.grantedDiamonds();
             assertEquals(earnedCredits, response.balance().credits());
-            assertFalse(response.resources().containsKey("stone"));
+            assertEquals(earnedDiamonds, response.balance().diamonds());
             var replay = new TransactionTemplate(transactions).execute(
                     status -> service.claim(userId, key));
             assertEquals(response, replay);
@@ -180,12 +174,12 @@ class DailyRewardPersistenceIntegrationTest {
 
     @Test
     void diamondOverflowRollsBackCreditGrantAndCalendarAdvance() {
-        prepare(3, 100, Map.of("diamond", Long.MAX_VALUE));
+        prepare(3, 100, Long.MAX_VALUE);
         UUID key = UUID.randomUUID();
         assertThrows(IllegalStateException.class, () -> dailyRewardService.claim(userId, key));
         var player = players.findByUserId(userId).orElseThrow();
         assertEquals(100L, player.getCredits());
-        assertEquals(Long.MAX_VALUE, ((Number) player.getResources().get("diamond")).longValue());
+        assertEquals(Long.MAX_VALUE, player.getDiamonds());
         assertEquals(3, dailyProgress.findById(userId).orElseThrow().getCycleDay());
         assertEquals(0L, dailyProgress.findById(userId).orElseThrow().getTotalClaims());
         assertTrue(claims.findByIdempotencyKey(key).isEmpty());
@@ -194,7 +188,7 @@ class DailyRewardPersistenceIntegrationTest {
 
     @Test
     void creditOverflowRollsBackAndAllowsRetryWithTheSameKey() {
-        prepare(1, Long.MAX_VALUE - 5, Map.of());
+        prepare(1, Long.MAX_VALUE - 5, 0);
         UUID key = UUID.randomUUID();
         assertThrows(IllegalStateException.class, () -> dailyRewardService.claim(userId, key));
         assertEquals(Long.MAX_VALUE - 5, players.findByUserId(userId).orElseThrow().getCredits());

@@ -110,4 +110,19 @@ class LeaderboardScorePersistenceIntegrationTest {
         assertEquals(515L, row.getScore());
         assertNotNull(row.getRank());
     }
+
+    @Test
+    void diamondBalanceIsExposedAndValuedWithoutALegacyResourceAggregate() {
+        userId = authService.createGuest().getUserId();
+        var progress = progressRepository.findByUserId(userId).orElseThrow();
+        progress.setCredits(500L);
+        progress.setDiamonds(7L);
+        progressRepository.saveAndFlush(progress);
+        var board = leaderboardService.getLeaderboard(userId, 100);
+        assertEquals(7L, board.getMe().getDiamonds());
+        assertEquals(1215L, board.getMe().getScore()); // 500 + 7*100 + 10 + 5
+        assertEquals(7L, currentLeaderboardRepository.findByUserId(userId).orElseThrow().getDiamonds());
+        assertEquals(1215.0, redisTemplate.opsForZSet().score(
+                LeaderboardService.REDIS_KEY, userId.toString()));
+    }
 }

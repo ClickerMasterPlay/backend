@@ -52,7 +52,7 @@ class MultiBlockClickPersistenceIntegrationTest {
     @AfterEach
     void cleanup() {
         redis.delete("click_rate:" + userId);
-        redis.opsForZSet().remove("leaderboard:scores", userId.toString());
+        redis.opsForZSet().remove(com.resourcemagnate.app.leaderboard.LeaderboardService.REDIS_KEY, userId.toString());
         users.deleteById(userId);
     }
 
@@ -85,28 +85,18 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals(earned, counters.getCreditsEarned());
     }
 
-    private void assertLedger(long credits, Map<String, Long> resources) {
+    private void assertLedger(long credits, long diamonds) {
         assertEquals(credits, jdbc.queryForObject(
                 "SELECT COALESCE(SUM(amount),0) FROM ledger WHERE user_id = ?", Long.class, userId));
-        var rows = jdbc.queryForList("""
-                SELECT resource_code, SUM(resource_amount) AS quantity, SUM(amount) AS credits
-                  FROM ledger WHERE user_id = ? AND resource_code IS NOT NULL GROUP BY resource_code
-                """, userId);
-        Map<String, Long> recorded = new java.util.HashMap<>();
-        rows.forEach(row -> {
-            assertEquals(0L, ((Number) row.get("credits")).longValue());
-            recorded.put((String) row.get("resource_code"), ((Number) row.get("quantity")).longValue());
-        });
-        assertEquals(resources, recorded);
+        assertEquals(diamonds, jdbc.queryForObject(
+                "SELECT COALESCE(SUM(diamond_amount),0) FROM ledger WHERE user_id = ?", Long.class, userId));
     }
 
     private void assertState(ClickBatchResponse response, long credits) {
         assertEquals(response.block(), game.getCurrentBlock(userId));
         var player = progress.findByUserId(userId).orElseThrow();
         assertEquals(credits, player.getCredits());
-        Map<String, Long> resources = new java.util.HashMap<>();
-        player.getResources().forEach((code, amount) -> resources.put(code, ((Number) amount).longValue()));
-        assertEquals(response.balance().resources(), resources);
+        assertEquals(response.balance().diamonds(), player.getDiamonds());
     }
 
     @Test
@@ -117,26 +107,42 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals("iron", response.block().type());
         assertEquals(16, response.block().currentHp());
         assertEquals(50L, response.rewards().credits());
-        assertEquals(Map.of("stone", 5L), response.rewards().resources());
+        assertEquals(0L, response.rewards().diamonds());
         assertState(response, 150);
         assertCounters(50, 5, 50);
         assertEquals(3L, challenges.getChallenges(userId).stats().level());
-        assertLedger(50, Map.of("stone", 5L));
+        assertLedger(50, 0);
     }
 
     @Test
-    void oneBatchCrossesEveryTierAndSumsDifferentResources() {
+    void oneBatchCrossesEveryTierAndAwardsOnlyDiamondCurrency() {
         prepare(0, 10, 100, null, 100);
         var response = game.processClickBatch(userId, request(50)); // 5000 damage
-        Map<String, Long> resources = Map.of("stone", 5L, "iron", 10L, "gold", 15L,
-                "diamond", 20L, "netherite", 7L);
         assertEquals("netherite", response.block().type());
         assertEquals(50, response.block().currentHp());
         assertEquals(5000L, response.rewards().credits());
-        assertEquals(resources, response.rewards().resources());
+        assertEquals(20L, response.rewards().diamonds());
         assertState(response, 5100);
         assertCounters(50, 57, 5000);
-        assertLedger(5000, resources);
+        assertLedger(5000, 20);
+    }
+
+    @Test
+    void diamondsArePaidOnlyOnDestructionAndReplayingTheirBatchCannotPayTwice() {
+        prepare(30, 100, 1, null, 100);
+        var partial = game.processClickBatch(userId, request(50));
+        assertFalse(partial.destroyed());
+        assertEquals(0L, partial.rewards().diamonds());
+        assertLedger(50, 0);
+        redis.delete("click_rate:" + userId);
+        var key = request(50);
+        var destroyed = game.processClickBatch(userId, key);
+        assertEquals(1L, destroyed.rewards().diamonds());
+        assertEquals(1L, destroyed.balance().diamonds());
+        assertEquals(destroyed, game.processClickBatch(userId, key));
+        assertState(destroyed, 200);
+        assertCounters(100, 31, 100);
+        assertLedger(100, 1);
     }
 
     @Test
@@ -148,7 +154,7 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals(60L, response.rewards().credits());
         assertCounters(10, 7, 60);
         assertState(response, 160);
-        assertLedger(60, Map.of("stone", 1L, "iron", 2L));
+        assertLedger(60, 0);
     }
 
     @Test
@@ -158,15 +164,15 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals("iron", response.block().type());
         assertEquals(25, response.block().currentHp());
         assertCounters(10, 5, 10);
-        assertLedger(10, Map.of("stone", 1L));
+        assertLedger(10, 0);
         redis.delete("click_rate:" + userId);
         var partial = game.processClickBatch(userId, request(5));
         assertFalse(partial.destroyed());
         assertEquals(20, partial.block().currentHp());
-        assertEquals(Map.of(), partial.rewards().resources());
+        assertEquals(0L, partial.rewards().diamonds());
         assertCounters(15, 5, 15);
         assertState(partial, 115);
-        assertLedger(15, Map.of("stone", 1L));
+        assertLedger(15, 0);
     }
 
     @Test
@@ -178,7 +184,7 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals(first, replay);
         assertState(replay, 150);
         assertCounters(50, 5, 50);
-        assertLedger(50, Map.of("stone", 5L));
+        assertLedger(50, 0);
         assertEquals(1L, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM processed_click_batches WHERE user_id = ?", Long.class, userId));
         var error = assertThrows(BusinessException.class, () -> game.processClickBatch(userId,
@@ -204,7 +210,7 @@ class MultiBlockClickPersistenceIntegrationTest {
             assertEquals(first, b.get(15, TimeUnit.SECONDS));
             assertState(first, 150);
             assertCounters(50, 5, 50);
-            assertLedger(50, Map.of("stone", 5L));
+            assertLedger(50, 0);
         }
     }
 
@@ -217,7 +223,7 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals(balance, progress.findByUserId(userId).orElseThrow().getCredits());
         assertEquals(10, game.getCurrentBlock(userId).currentHp());
         assertCounters(0, 0, 0);
-        assertLedger(0, Map.of());
+        assertLedger(0, 0);
         assertTrue(batches.findByUserIdAndClientBatchId(userId, request.clientBatchId()).isEmpty());
 
         var player = progress.findByUserId(userId).orElseThrow();
@@ -227,7 +233,7 @@ class MultiBlockClickPersistenceIntegrationTest {
         var retried = game.processClickBatch(userId, request);
         assertState(retried, 150);
         assertCounters(50, 5, 50);
-        assertLedger(50, Map.of("stone", 5L));
+        assertLedger(50, 0);
     }
 
     @Test
@@ -242,7 +248,7 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals("stone", game.getCurrentBlock(userId).type());
         assertEquals(1, game.getCurrentBlock(userId).currentHp());
         assertCounters(Long.MAX_VALUE, 0, 0);
-        assertLedger(0, Map.of());
+        assertLedger(0, 0);
         assertTrue(batches.findByUserIdAndClientBatchId(userId, request.clientBatchId()).isEmpty());
     }
 
@@ -253,6 +259,6 @@ class MultiBlockClickPersistenceIntegrationTest {
         assertEquals(25, response.block().currentHp());
         assertState(response, 50);
         assertCounters(50, 5, 50);
-        assertLedger(50, Map.of("stone", 5L));
+        assertLedger(50, 0);
     }
 }

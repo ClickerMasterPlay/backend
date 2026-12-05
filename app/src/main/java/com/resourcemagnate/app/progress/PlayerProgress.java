@@ -2,12 +2,9 @@ package com.resourcemagnate.app.progress;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
-import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -34,10 +31,9 @@ public class PlayerProgress {
     @Column(name = "equipped_tool_code")
     private String equippedToolCode;
 
-    @Column(name = "resources", nullable = false, columnDefinition = "jsonb")
-    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "diamonds", nullable = false)
     @Builder.Default
-    private Map<String, Object> resources = Map.of();
+    private Long diamonds = 0L;
 
     @Column(name = "last_seen_at", nullable = false)
     @Builder.Default

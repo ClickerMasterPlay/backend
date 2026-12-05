@@ -25,8 +25,7 @@ class BlockDamageCalculatorTest {
             type.setRarity(BlockRarity.values()[i]);
             type.setMaxHp(hp[i]);
             type.setRewardCredits((long) hp[i]);
-            type.setRewardResource(codes[i]);
-            type.setRewardAmount(1);
+            type.setRewardDiamonds("diamond".equals(codes[i]) ? 1L : 0L);
             types.put(codes[i], type);
         }
         return types;
@@ -49,7 +48,7 @@ class BlockDamageCalculatorTest {
         assertEquals("iron", result.type().getCode());
         assertEquals(16, result.currentHp());
         assertEquals(50L, result.credits());
-        assertEquals(Map.of("stone", 5L), result.resources());
+        assertEquals(0L, result.diamonds());
         assertEquals(1, current.getCurrentHp(), "calculation must not mutate persisted state");
     }
 
@@ -65,7 +64,7 @@ class BlockDamageCalculatorTest {
             assertEquals(next.getCode(), result.type().getCode());
             assertEquals(next.getMaxHp() - 3, result.currentHp());
             assertEquals(damage, result.credits());
-            assertEquals(Map.of(old.getCode(), 1L, next.getCode(), 1L), result.resources());
+            assertEquals(old.getRewardDiamonds() + next.getRewardDiamonds(), result.diamonds());
         }
     }
 
@@ -77,8 +76,7 @@ class BlockDamageCalculatorTest {
         assertEquals("netherite", result.type().getCode());
         assertEquals(243, result.currentHp());
         assertEquals(3557L, result.credits());
-        assertEquals(Map.of("stone", 5L, "iron", 10L, "gold", 15L,
-                "diamond", 20L, "netherite", 2L), result.resources());
+        assertEquals(20L, result.diamonds());
     }
 
     @Test
@@ -89,7 +87,7 @@ class BlockDamageCalculatorTest {
         assertEquals("iron", result.type().getCode());
         assertEquals(25, result.currentHp());
         assertEquals(10L, result.credits());
-        assertEquals(Map.of("stone", 1L), result.resources());
+        assertEquals(0L, result.diamonds());
     }
 
     @Test
@@ -99,36 +97,37 @@ class BlockDamageCalculatorTest {
         var result = BlockDamageCalculator.calculate(block(types.get("stone"), 4), 0, 9, types::get);
         assertEquals(4L, result.credits()); // ceil(4*3/10) + ceil(5*3/10)
         assertEquals(5, result.currentHp());
-        assertEquals(Map.of("stone", 1L), result.resources());
+        assertEquals(0L, result.diamonds());
     }
 
     @Test
-    void mergesIdenticalResourcesAcrossDifferentBlockTypes() {
+    void sumsDiamondRewardsAcrossDifferentBlockTypes() {
         var types = types();
-        types.values().forEach(type -> type.setRewardResource("ore"));
+        types.values().forEach(type -> type.setRewardDiamonds(2L));
         var result = BlockDamageCalculator.calculate(block(types.get("stone"), 10), 0, 3557, types::get);
-        assertEquals(Map.of("ore", 52L), result.resources());
+        assertEquals(104L, result.diamonds());
     }
 
     @Test
-    void resourcesStillAccrueWhenCreditRewardIsZero() {
+    void diamondsStillAccrueWhenCreditRewardIsZero() {
         var types = types();
         types.values().forEach(type -> type.setRewardCredits(0L));
-        var result = BlockDamageCalculator.calculate(block(types.get("stone"), 10), 0, 50, types::get);
+        var result = BlockDamageCalculator.calculate(block(types.get("diamond"), 100), 30, 300, types::get);
         assertEquals(0L, result.credits());
-        assertEquals(5L, result.destroyed());
-        assertEquals(Map.of("stone", 5L), result.resources());
+        assertEquals(3L, result.destroyed());
+        assertEquals(3L, result.diamonds());
     }
 
     @Test
     void hugeDamageProcessesBillionsOfBlocksWithoutABlockByBlockLoop() {
         var types = types();
+        types.get("netherite").setRewardDiamonds(1L);
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
             var result = BlockDamageCalculator.calculate(
                     block(types.get("netherite"), 250), 50, 1_000_000_000_000L, types::get);
             assertEquals(4_000_000_000L, result.destroyed());
             assertEquals(1_000_000_000_000L, result.credits());
-            assertEquals(Map.of("netherite", 4_000_000_000L), result.resources());
+            assertEquals(4_000_000_000L, result.diamonds());
             assertEquals(250, result.currentHp());
             assertTrue(result.rewards().size() <= 2);
         });
@@ -164,14 +163,14 @@ class BlockDamageCalculatorTest {
             var actual = BlockDamageCalculator.calculate(block(initial, hp), before, damage, types::get);
             BlockType type = initial;
             long credits = 0, destroyed = 0, remaining = damage;
-            Map<String, Long> resources = new HashMap<>();
+            long diamonds = 0;
             while (remaining > 0) {
                 long used = Math.min(remaining, hp);
                 credits += (used * type.getRewardCredits() + type.getMaxHp() - 1) / type.getMaxHp();
                 hp -= (int) used;
                 remaining -= used;
                 if (hp == 0) {
-                    resources.merge(type.getRewardResource(), (long) type.getRewardAmount(), Long::sum);
+                    diamonds += type.getRewardDiamonds();
                     destroyed++;
                     type = types.get(BlockProgression.typeCode(before + destroyed));
                     hp = type.getMaxHp();
@@ -181,7 +180,7 @@ class BlockDamageCalculatorTest {
             assertEquals(destroyed, actual.destroyed(), "sample " + sample);
             assertEquals(type.getCode(), actual.type().getCode(), "sample " + sample);
             assertEquals(hp, actual.currentHp(), "sample " + sample);
-            assertEquals(resources, actual.resources(), "sample " + sample);
+            assertEquals(diamonds, actual.diamonds(), "sample " + sample);
         }
     }
 }

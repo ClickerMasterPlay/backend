@@ -28,6 +28,7 @@ class PurchasePersistenceIntegrationTest {
         UUID userId = authService.createGuest().getUserId();
         var progress = progressRepository.findByUserId(userId).orElseThrow();
         progress.setCredits(500L);
+        progress.setDiamonds(12L);
         progressRepository.saveAndFlush(progress);
 
         UUID key = UUID.randomUUID();
@@ -41,5 +42,7 @@ class PurchasePersistenceIntegrationTest {
         assertEquals(PurchaseStatus.COMPLETED, first.status());
         assertEquals(first, replay);
         assertEquals(400L, first.balance().credits());
+        assertEquals(12L, first.balance().diamonds());
+        assertEquals(12L, progressRepository.findByUserId(userId).orElseThrow().getDiamonds());
     }
 }

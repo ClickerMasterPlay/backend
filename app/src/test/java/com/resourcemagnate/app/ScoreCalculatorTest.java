@@ -16,57 +16,53 @@ class ScoreCalculatorTest {
             new ScoreCalculator(new ProductCatalogService());
 
     private PlayerProgress progress(long credits, double clickPower,
-                                    Map<String, Object> resources) {
+                                     long diamonds) {
         return PlayerProgress.builder()
                 .userId(java.util.UUID.randomUUID())
                 .credits(credits)
                 .clickPower(clickPower)
-                .resources(resources)
+                .diamonds(diamonds)
                 .version(0L)
                 .build();
     }
 
     @Test
-    void scoreCombinesCreditsResourcesClickPowerAndTool() {
-        // credits 1000 + resources (10 stone * 1 + 2 iron * 5 = 20)
+    void scoreCombinesCreditsDiamondsClickPowerAndTool() {
+        // credits 1000 + 2 diamonds * 100
         // + clickPower 2.0 * 10 = 20 + iron_pickaxe 1.8 * 5 = 9
         PlayerProgress p = progress(1000L, 2.0,
-                new HashMap<>(Map.of("stone", 10, "iron", 2)));
+                2);
 
         ScoreCalculator.ScoreBreakdown b = calculator.calculate(p, "iron_pickaxe");
 
         assertEquals(1000L, b.credits());
-        assertEquals(20L, b.totalResourcesValue());
+        assertEquals(2L, b.diamonds());
         assertEquals(2.0, b.clickPower());
         assertEquals(1.8, b.toolMultiplier());
-        assertEquals(1049L, b.score());
+        assertEquals(1229L, b.score());
     }
 
     @Test
     void scoreIsCreditsPlusFixedBonusesForFreshPlayer() {
         // No resources, default click power 1.0, no tool:
         // 0 + 0 + 10 + 5 = 15
-        PlayerProgress p = progress(0L, 1.0, Map.of());
+        PlayerProgress p = progress(0L, 1.0, 0);
 
         ScoreCalculator.ScoreBreakdown b = calculator.calculate(p, null);
 
         assertEquals(15L, b.score());
-        assertEquals(0L, b.totalResourcesValue());
+        assertEquals(0L, b.diamonds());
         assertEquals(1.0, b.toolMultiplier());
     }
 
     @Test
-    void resourceValueUsesTieredBasePrices() {
-        Map<String, Object> resources = new HashMap<>(Map.of(
-                "stone", 100, "iron", 10, "gold", 5,
-                "diamond", 2, "netherite", 1, "unknown_ore", 3
-        ));
-        // 100*1 + 10*5 + 5*20 + 2*100 + 1*500 + 3*1 = 100+50+100+200+500+3 = 953
-        PlayerProgress p = progress(0L, 1.0, resources);
+    void diamondsHaveTheSameWeightAsBeforeTheCurrencyMigration() {
+        PlayerProgress p = progress(0L, 1.0, 3);
 
         ScoreCalculator.ScoreBreakdown b = calculator.calculate(p, null);
 
-        assertEquals(953L, b.totalResourcesValue());
+        assertEquals(3L, b.diamonds());
+        assertEquals(315L, b.score());
     }
 
     @Test
@@ -75,7 +71,7 @@ class ScoreCalculatorTest {
                 .userId(java.util.UUID.randomUUID())
                 .credits(null)
                 .clickPower(null)
-                .resources(null)
+                .diamonds(null)
                 .version(0L)
                 .build();
 
@@ -83,13 +79,13 @@ class ScoreCalculatorTest {
 
         assertEquals(0L, b.credits());
         assertEquals(1.0, b.clickPower());
-        assertEquals(0L, b.totalResourcesValue());
+        assertEquals(0L, b.diamonds());
         assertEquals(15L, b.score());
     }
 
     @Test
     void unknownEquippedToolFallsBackToOne() {
-        PlayerProgress p = progress(100L, 1.0, Map.of());
+        PlayerProgress p = progress(100L, 1.0, 0);
 
         ScoreCalculator.ScoreBreakdown b =
                 calculator.calculate(p, "no_such_tool");

@@ -23,8 +23,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -154,13 +152,13 @@ public class GameService {
                 economyService.creditCredits(progress, reward.credits());
                 economyService.recordCurrencyOperation(
                         userId, LedgerOperationType.CLICK_REWARD, reward.credits(),
-                        null, reward.blockCode(), null, progress.getCredits());
+                        null, reward.blockCode(), null, progress.getCredits(), progress.getDiamonds());
             }
-            if (reward.resourceAmount() > 0) {
-                economyService.addResource(progress, reward.resourceCode(), reward.resourceAmount());
-                economyService.recordResourceOperation(
-                        userId, LedgerOperationType.CLICK_REWARD, reward.resourceCode(),
-                        reward.resourceAmount(), progress.getCredits());
+            if (reward.diamonds() > 0) {
+                economyService.creditDiamonds(progress, reward.diamonds());
+                economyService.recordDiamondOperation(
+                        userId, LedgerOperationType.CLICK_REWARD,
+                        reward.diamonds(), progress.getCredits(), progress.getDiamonds());
             }
         }
         if (result.destroyed() > 0) {
@@ -177,7 +175,7 @@ public class GameService {
                 userId, request.clicks(), result.destroyed(), result.credits());
         ClickBatchResponse response = new ClickBatchResponse(
                 result.destroyed() > 0, toBlockDto(currentBlock),
-                new RewardsDto(result.credits(), result.resources()), toBalanceDto(progress));
+                new RewardsDto(result.credits(), result.diamonds()), toBalanceDto(progress));
         saveProcessedBatch(userId, request, response);
         return response;
     }
@@ -249,40 +247,8 @@ public class GameService {
     }
 
     private BalanceDto toBalanceDto(PlayerProgress progress) {
-        Map<String, Long> resources = new HashMap<>();
-
-        if (progress.getResources() != null) {
-            progress.getResources().forEach((code, amount) ->
-                    resources.put(code, readResourceAmount(amount))
-            );
-        }
-
-        return new BalanceDto(
-                progress.getCredits(),
-                Map.copyOf(resources)
-        );
-    }
-
-    private long readResourceAmount(Object value) {
-        if (value == null) {
-            return 0L;
-        }
-
-        if (!(value instanceof Number number)) {
-            throw new IllegalStateException(
-                    "Resource balance must be numeric, got: " + value
-            );
-        }
-
-        long amount = number.longValue();
-
-        if (number.doubleValue() != amount || amount < 0) {
-            throw new IllegalStateException(
-                    "Invalid resource balance: " + value
-            );
-        }
-
-        return amount;
+        var balance = economyService.toBalance(progress);
+        return new BalanceDto(balance.credits(), balance.diamonds());
     }
 
     private void saveProcessedBatch(

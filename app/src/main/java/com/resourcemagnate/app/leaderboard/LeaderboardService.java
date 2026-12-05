@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class LeaderboardService {
 
-    public static final String REDIS_KEY = "leaderboard:scores";
+    public static final String REDIS_KEY = "leaderboard:scores:v2";
     private static final int DEFAULT_TOP_LIMIT = 100;
 
     private final StringRedisTemplate redisTemplate;
@@ -113,7 +113,7 @@ public class LeaderboardService {
                         .displayName(user.getDisplayName())
                         .score(breakdown.score())
                         .credits(breakdown.credits())
-                        .totalResourcesValue(breakdown.totalResourcesValue())
+                        .diamonds(breakdown.diamonds())
                         .clickPower(breakdown.clickPower())
                         .build());
             }
@@ -146,7 +146,7 @@ public class LeaderboardService {
                 .displayName(user.getDisplayName())
                 .score(breakdown.score())
                 .credits(breakdown.credits())
-                .totalResourcesValue(breakdown.totalResourcesValue())
+                .diamonds(breakdown.diamonds())
                 .clickPower(breakdown.clickPower())
                 .build();
     }

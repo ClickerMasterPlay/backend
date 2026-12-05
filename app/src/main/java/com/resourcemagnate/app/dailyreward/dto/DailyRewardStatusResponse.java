@@ -2,12 +2,12 @@ package com.resourcemagnate.app.dailyreward.dto;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Map;
+import com.resourcemagnate.app.economy.dto.BalanceResponse;
 
 public record DailyRewardStatusResponse(
         boolean available,
         int cycleDay,
-        Map<String, Long> reward,
+        BalanceResponse reward,
         LocalDate serverDate,
         Instant nextResetAt
 ) {

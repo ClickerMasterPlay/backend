@@ -81,7 +81,9 @@ class AuthHttpIntegrationTest {
         assertEquals("iron", result.get("block").get("type").asText());
         assertEquals(16, result.get("block").get("currentHp").asInt());
         assertEquals(50L, result.get("rewards").get("credits").asLong());
-        assertEquals(5L, result.get("rewards").get("resources").get("stone").asLong());
+        assertEquals(0L, result.get("rewards").get("diamonds").asLong());
+        assertFalse(result.get("rewards").has("resources"));
+        assertFalse(result.get("balance").has("resources"));
         assertEquals(50L, result.get("balance").get("credits").asLong());
         var replay = call("POST", "/game/click-batch", body, token(guest));
         assertEquals(200, replay.statusCode(), replay.body());
@@ -106,7 +108,7 @@ class AuthHttpIntegrationTest {
             JsonNode reward = mapper.readTree(status.body()).get("reward");
             assertFalse(reward.has("stone"));
             assertEquals(credits[i], reward.path("credits").asLong());
-            assertEquals(diamonds[i], reward.path("diamond").asLong());
+            assertEquals(diamonds[i], reward.path("diamonds").asLong());
             var request = HttpRequest.newBuilder(uri("/daily-rewards/claim"))
                     .header("Authorization", "Bearer " + token(guest))
                     .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -116,17 +118,17 @@ class AuthHttpIntegrationTest {
             JsonNode result = mapper.readTree(first.body());
             assertEquals(credits[i], result.get("grantedCredits").asLong());
             assertEquals(credits[i], result.get("balance").get("credits").asLong());
-            assertEquals(diamonds[i], result.get("grantedResources").path("diamond").asLong());
-            assertFalse(result.get("grantedResources").has("credits"));
-            assertFalse(result.get("grantedResources").has("stone"));
-            assertFalse(result.get("resources").has("stone"));
+            assertEquals(diamonds[i], result.get("grantedDiamonds").asLong());
+            assertFalse(result.has("grantedResources"));
+            assertFalse(result.has("resources"));
+            assertEquals(diamonds[i], result.get("balance").get("diamonds").asLong());
             var replay = client.send(request, HttpResponse.BodyHandlers.ofString());
             assertEquals(200, replay.statusCode(), replay.body());
             assertEquals(result, mapper.readTree(replay.body()));
             var balance = call("GET", "/economy/balance", null, token(guest));
             assertEquals(credits[i], mapper.readTree(balance.body()).get("credits").asLong());
             assertEquals(diamonds[i],
-                    mapper.readTree(balance.body()).get("resources").path("diamond").asLong());
+                    mapper.readTree(balance.body()).get("diamonds").asLong());
         }
     }
 

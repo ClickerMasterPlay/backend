@@ -76,7 +76,7 @@ class ChallengeServiceTest {
         playerProgress.setUserId(userId);
         playerProgress.setCredits(10L);
         playerProgress.setClickPower(1.0);
-        playerProgress.setResources(Map.of());
+        playerProgress.setDiamonds(0L);
     }
 
     @Test
@@ -157,7 +157,7 @@ class ChallengeServiceTest {
             return null;
         }).when(economyService).creditCredits(any(PlayerProgress.class), any(Long.class));
         when(economyService.toBalance(playerProgress))
-                .thenReturn(new BalanceResponse(12L, Map.of()));
+                .thenReturn(new BalanceResponse(12L, 0L));
 
         ChallengeClaimResponse response = challengeService.claim(userId, 0);
 
@@ -175,7 +175,7 @@ class ChallengeServiceTest {
                 null,
                 "challenge-0",
                 null,
-                12L
+                12L, 0L
         );
     }
 

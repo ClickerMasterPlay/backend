@@ -37,6 +37,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,7 +52,7 @@ class DailyRewardServiceTest {
     @Mock private DailyRewardClaimRepository claimRepository;
     @Mock private PlayerProgressRepository playerProgressRepository;
     @Mock private UserRepository userRepository;
-    @Mock private EconomyService economyService;
+    private EconomyService economyService;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private DailyRewardService service;
@@ -61,6 +63,8 @@ class DailyRewardServiceTest {
 
     @BeforeEach
     void setUp() {
+        economyService = spy(new EconomyService(userRepository, playerProgressRepository,
+                mock(com.resourcemagnate.app.economy.repository.LedgerRepository.class)));
         service = new DailyRewardService(
                 new DailyRewardCatalog(),
                 dailyProgressRepository,
@@ -76,7 +80,7 @@ class DailyRewardServiceTest {
         player = new PlayerProgress();
         player.setUserId(userId);
         player.setCredits(100L);
-        player.setResources(new HashMap<>(Map.of("diamond", 2L)));
+        player.setDiamonds(2L);
         dailyProgress = new DailyRewardProgress();
         dailyProgress.setUserId(userId);
     }
@@ -90,7 +94,7 @@ class DailyRewardServiceTest {
 
         assertTrue(response.available());
         assertEquals(1, response.cycleDay());
-        assertEquals(Map.of("credits", 10L), response.reward());
+        assertEquals(new BalanceResponse(10, 0), response.reward());
         assertEquals(TODAY, response.serverDate());
     }
 
@@ -106,14 +110,13 @@ class DailyRewardServiceTest {
 
         assertFalse(response.available());
         assertEquals(4, response.cycleDay());
-        assertEquals(Map.of("credits", 20L), response.reward());
+        assertEquals(new BalanceResponse(20, 0), response.reward());
     }
 
     @Test
     void claim_shouldGrantMixedRewardAndAdvanceCycle() {
         dailyProgress.setCycleDay(3);
         stubClaim();
-        mutateBalancesWhenGranted();
 
         var response = service.claim(userId, idempotencyKey);
 
@@ -121,18 +124,16 @@ class DailyRewardServiceTest {
         assertEquals(15L, response.grantedCredits());
         assertEquals(115L, response.balance().credits());
         assertEquals(115L, player.getCredits());
-        assertEquals(Map.of("diamond", 1L), response.grantedResources());
-        assertFalse(response.resources().containsKey("stone"));
-        assertFalse(response.resources().containsKey("credits"));
-        assertEquals(3L, response.resources().get("diamond"));
+        assertEquals(1L, response.grantedDiamonds());
+        assertEquals(3L, response.balance().diamonds());
         assertEquals(4, response.nextCycleDay());
         assertEquals(TODAY, dailyProgress.getLastClaimedDate());
         assertEquals(1L, dailyProgress.getTotalClaims());
         verify(claimRepository).saveAndFlush(any(DailyRewardClaim.class));
         verify(economyService).recordCurrencyOperation(
-                userId, LedgerOperationType.DAILY_REWARD, 15L, null, null, null, 115L);
-        verify(economyService).recordResourceOperation(
-                userId, LedgerOperationType.DAILY_REWARD, "diamond", 1L, 115L
+                userId, LedgerOperationType.DAILY_REWARD, 15L, null, null, null, 115L, 3L);
+        verify(economyService).recordDiamondOperation(
+                userId, LedgerOperationType.DAILY_REWARD, 1L, 115L, 3L
         );
     }
 
@@ -140,13 +141,12 @@ class DailyRewardServiceTest {
     void claim_shouldWrapDaySevenBackToDayOne() {
         dailyProgress.setCycleDay(7);
         stubClaim();
-        mutateBalancesWhenGranted();
 
         var response = service.claim(userId, idempotencyKey);
 
         assertEquals(50L, response.grantedCredits());
         assertEquals(150L, response.balance().credits());
-        assertEquals(Map.of("diamond", 5L), response.grantedResources());
+        assertEquals(5L, response.grantedDiamonds());
         assertEquals(1, response.nextCycleDay());
     }
 
@@ -154,29 +154,27 @@ class DailyRewardServiceTest {
     void creditOnlyDayDoesNotCreateResourceStone() {
         dailyProgress.setCycleDay(1);
         stubClaim();
-        mutateBalancesWhenGranted();
         var response = service.claim(userId, idempotencyKey);
         assertEquals(10L, response.grantedCredits());
         assertEquals(110L, response.balance().credits());
-        assertEquals(Map.of(), response.grantedResources());
-        assertEquals(Map.of("diamond", 2L), response.resources());
-        verify(economyService, never()).addResource(any(), any(), any(Long.class));
-        verify(economyService, never()).recordResourceOperation(any(), any(), any(), any(Long.class), any(Long.class));
+        assertEquals(0L, response.grantedDiamonds());
+        assertEquals(2L, response.balance().diamonds());
+        verify(economyService, never()).creditDiamonds(any(), any(Long.class));
+        verify(economyService, never()).recordDiamondOperation(any(), any(), any(Long.class), any(Long.class), any(Long.class));
     }
 
     @Test
     void diamondOnlyDayDoesNotChangeCredits() {
         dailyProgress.setCycleDay(2);
         stubClaim();
-        mutateBalancesWhenGranted();
         var response = service.claim(userId, idempotencyKey);
         assertEquals(0L, response.grantedCredits());
         assertEquals(100L, response.balance().credits());
-        assertEquals(Map.of("diamond", 1L), response.grantedResources());
-        assertEquals(Map.of("diamond", 3L), response.resources());
+        assertEquals(1L, response.grantedDiamonds());
+        assertEquals(3L, response.balance().diamonds());
         verify(economyService, never()).creditCredits(any(), any(Long.class));
         verify(economyService, never()).recordCurrencyOperation(
-                any(), any(), any(Long.class), any(), any(), any(), any(Long.class));
+                any(), any(), any(Long.class), any(), any(), any(), any(Long.class), any(Long.class));
     }
 
     @Test
@@ -185,9 +183,8 @@ class DailyRewardServiceTest {
         long credits = 0, diamonds = 0;
         for (int day = 1; day <= 7; day++) {
             var reward = catalog.rewardFor(day);
-            assertTrue(java.util.Set.of("credits", "diamond").containsAll(reward.keySet()));
-            credits += reward.getOrDefault("credits", 0L);
-            diamonds += reward.getOrDefault("diamond", 0L);
+            credits += reward.credits();
+            diamonds += reward.diamonds();
         }
         assertEquals(120L, credits);
         assertEquals(11L, diamonds);
@@ -204,7 +201,7 @@ class DailyRewardServiceTest {
         );
 
         assertEquals("DAILY_REWARD_ALREADY_CLAIMED", error.getErrorCode());
-        verify(economyService, never()).addResource(any(), any(), any(Long.class));
+        verify(economyService, never()).creditDiamonds(any(), any(Long.class));
         verify(economyService, never()).creditCredits(any(), any(Long.class));
         verify(claimRepository, never()).saveAndFlush(any());
     }
@@ -213,12 +210,11 @@ class DailyRewardServiceTest {
     void claim_shouldReplayStoredResponseForSameKey() {
         var expected = new com.resourcemagnate.app.dailyreward.dto.DailyRewardClaimResponse(
                 1,
-                Map.of(),
-                Map.of("diamond", 2L),
                 2,
                 Instant.parse("2026-11-10T00:00:00Z"),
                 10L,
-                new BalanceResponse(110L, Map.of("diamond", 2L))
+                0L,
+                new BalanceResponse(110L, 2L)
         );
         DailyRewardClaim saved = new DailyRewardClaim();
         saved.setUserId(userId);
@@ -234,19 +230,19 @@ class DailyRewardServiceTest {
     }
 
     @Test
-    void historicalResponseIsReplayedWithoutConvertingOrRegrantingItsReward() throws Exception {
+    void migratedHistoricalResponseIsReplayedWithoutRegrantingItsReward() throws Exception {
         var saved = new DailyRewardClaim();
         saved.setUserId(userId);
         saved.setResponseJson(objectMapper.readTree("""
-                {"cycleDay":1,"grantedResources":{"stone":10},"resources":{"stone":10},
+                {"cycleDay":1,"grantedCredits":0,"grantedDiamonds":0,"balance":null,
                  "nextCycleDay":2,"nextAvailableAt":"2026-11-10T00:00:00Z"}
                 """));
         when(claimRepository.findByIdempotencyKey(idempotencyKey)).thenReturn(Optional.of(saved));
         var replay = service.claim(userId, idempotencyKey);
         assertEquals(0L, replay.grantedCredits());
-        assertEquals(Map.of("stone", 10L), replay.grantedResources());
+        assertEquals(0L, replay.grantedDiamonds());
         verify(economyService, never()).creditCredits(any(), any(Long.class));
-        verify(economyService, never()).addResource(any(), any(), any(Long.class));
+        verify(economyService, never()).creditDiamonds(any(), any(Long.class));
     }
 
     private void stubClaim() {
@@ -259,29 +255,4 @@ class DailyRewardServiceTest {
                 .thenReturn(Optional.of(dailyProgress));
     }
 
-    private void mutateBalancesWhenGranted() {
-        lenient().doAnswer(invocation -> {
-            PlayerProgress target = invocation.getArgument(0);
-            long amount = invocation.getArgument(1);
-            target.setCredits(Math.addExact(target.getCredits(), amount));
-            return null;
-        }).when(economyService).creditCredits(any(), any(Long.class));
-        lenient().doAnswer(invocation -> {
-            PlayerProgress target = invocation.getArgument(0);
-            String code = invocation.getArgument(1);
-            long amount = invocation.getArgument(2);
-            Map<String, Object> resources = new HashMap<>(target.getResources());
-            long current = ((Number) resources.getOrDefault(code, 0L)).longValue();
-            resources.put(code, current + amount);
-            target.setResources(resources);
-            return null;
-        }).when(economyService).addResource(any(), any(), any(Long.class));
-        when(economyService.toBalance(player)).thenAnswer(invocation -> {
-            Map<String, Long> resources = new HashMap<>();
-            player.getResources().forEach((code, amount) ->
-                    resources.put(code, ((Number) amount).longValue())
-            );
-            return new BalanceResponse(player.getCredits(), Map.copyOf(resources));
-        });
-    }
 }

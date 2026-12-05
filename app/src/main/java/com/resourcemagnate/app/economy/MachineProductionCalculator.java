@@ -14,12 +14,12 @@ public final class MachineProductionCalculator {
     public static Accrual calculate(
             Instant lastCollectedAt,
             Instant now,
-            long productionPerHour
+            long creditsPerHour
     ) {
         if (lastCollectedAt == null || now == null) {
             throw new IllegalArgumentException("Collection timestamps are required");
         }
-        if (productionPerHour <= 0 || productionPerHour > NANOS_PER_HOUR) {
+        if (creditsPerHour <= 0 || creditsPerHour > NANOS_PER_HOUR) {
             throw new IllegalArgumentException("Invalid machine production rate");
         }
         if (!now.isAfter(lastCollectedAt)) {
@@ -30,7 +30,7 @@ public final class MachineProductionCalculator {
         Instant effectiveStart = lastCollectedAt.isBefore(windowStart)
                 ? windowStart
                 : lastCollectedAt;
-        long nanosPerUnit = NANOS_PER_HOUR / productionPerHour;
+        long nanosPerUnit = NANOS_PER_HOUR / creditsPerHour;
         long elapsedNanos;
         try {
             elapsedNanos = Duration.between(effectiveStart, now).toNanos();

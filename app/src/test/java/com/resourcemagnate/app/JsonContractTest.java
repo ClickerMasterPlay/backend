@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class JsonContractTest {
 
@@ -20,17 +21,41 @@ class JsonContractTest {
         String authJson = objectMapper.writeValueAsString(AuthResponse.builder()
                 .userId(UUID.randomUUID())
                 .isGuest(true)
-                .offlineRewards(Map.of())
+                .offlineDiamonds(0L)
                 .build());
         String progressJson = objectMapper.writeValueAsString(ProgressResponse.builder()
                 .userId(UUID.randomUUID())
                 .isGuest(true)
-                .resources(Map.of())
+                .diamonds(0L)
                 .build());
 
         assertTrue(authJson.contains("\"isGuest\":true"));
         assertTrue(progressJson.contains("\"isGuest\":true"));
         assertFalse(authJson.contains("\"guest\":"));
         assertFalse(progressJson.contains("\"guest\":"));
+    }
+
+    @Test
+    void balancesAndRewardsContainExactlyTwoNumericCurrencies() throws Exception {
+        for (Object value : new Object[]{
+                new com.resourcemagnate.app.economy.dto.BalanceResponse(1500, 12),
+                new com.resourcemagnate.app.game.dto.BalanceDto(1500, 12),
+                new com.resourcemagnate.app.game.dto.RewardsDto(1500, 12)}) {
+            var json = objectMapper.valueToTree(value);
+            assertEquals(2, json.size());
+            assertEquals(1500L, json.get("credits").asLong());
+            assertEquals(12L, json.get("diamonds").asLong());
+            assertTrue(json.get("credits").isIntegralNumber());
+            assertTrue(json.get("diamonds").isIntegralNumber());
+            assertFalse(json.has("resources"));
+        }
+        var auth = objectMapper.valueToTree(AuthResponse.builder()
+                .credits(1500L).diamonds(12L).offlineCredits(10L).offlineDiamonds(0L).build());
+        assertEquals(12L, auth.get("diamonds").asLong());
+        assertFalse(auth.has("offlineRewards"));
+        var progress = objectMapper.valueToTree(ProgressResponse.builder()
+                .credits(1500L).diamonds(12L).build());
+        assertEquals(12L, progress.get("diamonds").asLong());
+        assertFalse(progress.has("resources"));
     }
 }

@@ -53,7 +53,7 @@ class AuthOfflineRewardTest {
         progress.setUserId(userId);
         progress.setCredits(500L);
         progress.setClickPower(1.5);
-        progress.setResources(Map.of("stone", 240L));
+        progress.setDiamonds(3L);
 
         when(userRepository.findByEmail("player@example.com"))
                 .thenReturn(Optional.of(user));
@@ -62,9 +62,9 @@ class AuthOfflineRewardTest {
                 .thenReturn(Optional.of(progress));
         when(machineCollectionService.collect(userId)).thenReturn(
                 new MachineCollectionResponse(
-                        Map.of("stone", 240L),
                         120L,
-                        new BalanceResponse(500L, Map.of("stone", 240L)),
+                        0L,
+                        new BalanceResponse(500L, 3L),
                         now
                 )
         );
@@ -90,7 +90,8 @@ class AuthOfflineRewardTest {
                 "player@example.com", "password"
         );
 
-        assertEquals(Map.of("stone", 240L), response.getOfflineRewards());
+        assertEquals(0L, response.getOfflineDiamonds());
+        assertEquals(3L, response.getDiamonds());
         assertEquals(120L, response.getOfflineCredits());
         assertEquals(now, user.getLastLoginAt());
         assertEquals(now, progress.getLastSeenAt());

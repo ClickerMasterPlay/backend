@@ -74,7 +74,7 @@ class PurchaseServiceTest {
         progress.setUserId(userId);
         progress.setCredits(500L);
         progress.setClickPower(1.0);
-        progress.setResources(Map.of("stone", 3L));
+        progress.setDiamonds(3L);
     }
 
     @Test
@@ -151,7 +151,7 @@ class PurchaseServiceTest {
                 "iron_pickaxe",
                 800L,
                 PurchaseStatus.COMPLETED,
-                new BalanceResponse(450L, Map.of("stone", 120L)),
+                new BalanceResponse(450L, 120L),
                 1.0
         );
         Purchase saved = savedPurchase(request, original);
@@ -174,7 +174,7 @@ class PurchaseServiceTest {
         PurchaseResponse original = new PurchaseResponse(
                 UUID.randomUUID(), ProductType.TOOL, "iron_pickaxe", 800L,
                 PurchaseStatus.COMPLETED,
-                new BalanceResponse(0L, Map.of()), 1.0
+                new BalanceResponse(0L, 0L), 1.0
         );
         when(purchaseRepository.findByIdempotencyKey(idempotencyKey))
                 .thenReturn(Optional.of(savedPurchase(originalRequest, original)));
@@ -200,7 +200,7 @@ class PurchaseServiceTest {
         PurchaseResponse original = new PurchaseResponse(
                 UUID.randomUUID(), ProductType.CLICK_UPGRADE, "click_power_1", 100L,
                 PurchaseStatus.COMPLETED,
-                new BalanceResponse(400L, Map.of()), 1.5
+                new BalanceResponse(400L, 0L), 1.5
         );
         when(purchaseRepository.findByIdempotencyKey(idempotencyKey))
                 .thenReturn(Optional.empty(), Optional.of(savedPurchase(request, original)));

@@ -18,10 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 @RequiredArgsConstructor
@@ -38,33 +35,27 @@ public class MachineCollectionService {
     public MachineCollectionResponse collect(UUID userId) {
         requireUser(userId);
 
+        PlayerProgress progress = getProgress(userId);
         var machines = machineRepository.findAllByUserIdForUpdate(userId);
-        PlayerProgress progress = progressRepository.findByUserId(userId)
-                .orElseThrow(() -> new BusinessException(
-                        "PROGRESS_NOT_FOUND", "Player progress not found"
-                ));
 
         Instant now = clock.instant();
-        // Separate tracking of resources and credits
-        Map<String, Long> collectedResources = new HashMap<>();
-        AtomicLong collectedCredits = new AtomicLong(0L);
+        long collectedCredits = 0;
 
         for (InventoryMachine machine : machines) {
             if (!machine.isInstalled()) {
                 continue;
             }
-            collectFromMachine(machine, progress, now, false,
-                    collectedResources, collectedCredits);
+            collectedCredits = Math.addExact(collectedCredits, collectFromMachine(machine, progress, now));
         }
 
-        if (!collectedResources.isEmpty() || collectedCredits.get() > 0) {
+        if (collectedCredits > 0) {
             progressRepository.saveAndFlush(progress);
             machineRepository.saveAll(machines);
         }
 
         return new MachineCollectionResponse(
-                Map.copyOf(collectedResources),
-                collectedCredits.get(),
+                collectedCredits,
+                0L,
                 economyService.toBalance(progress),
                 now
         );
@@ -73,6 +64,7 @@ public class MachineCollectionService {
     @Transactional
     public MachineStateResponse install(UUID userId, String machineCode) {
         requireUser(userId);
+        PlayerProgress progress = getProgress(userId);
         InventoryMachine machine = getMachineForUpdate(userId, machineCode);
         if (machine.isInstalled()) {
             throw new BusinessException(
@@ -80,19 +72,19 @@ public class MachineCollectionService {
             );
         }
 
-        PlayerProgress progress = getProgress(userId);
         Instant now = clock.instant();
         machine.setInstalled(true);
         machine.setInstalledAt(now);
         machine.setLastCollectedAt(now);
         machineRepository.saveAndFlush(machine);
 
-        return machineState(machine, Map.of(), 0L, progress);
+        return machineState(machine, 0L, progress);
     }
 
     @Transactional
     public MachineStateResponse uninstall(UUID userId, String machineCode) {
         requireUser(userId);
+        PlayerProgress progress = getProgress(userId);
         InventoryMachine machine = getMachineForUpdate(userId, machineCode);
         if (!machine.isInstalled()) {
             throw new BusinessException(
@@ -100,33 +92,23 @@ public class MachineCollectionService {
             );
         }
 
-        PlayerProgress progress = getProgress(userId);
         Instant now = clock.instant();
-        // Collect any remaining production before uninstalling. This is the
-        // final settlement: the machine stops at `now`, so credits are paid
-        // through `now` (see collectFromMachine).
-        Map<String, Long> uninstallResources = new HashMap<>();
-        AtomicLong uninstallCredits = new AtomicLong(0L);
-        collectFromMachine(machine, progress, now, true,
-                uninstallResources, uninstallCredits);
+        long uninstallCredits = collectFromMachine(machine, progress, now);
 
         machine.setInstalled(false);
-        // Save progress only if something was collected
-        if (!uninstallResources.isEmpty() || uninstallCredits.get() > 0) {
+        machine.setLastCollectedAt(now);
+        if (uninstallCredits > 0) {
             progressRepository.saveAndFlush(progress);
         }
         machineRepository.saveAndFlush(machine);
 
-        return machineState(machine, uninstallResources, uninstallCredits.get(), progress);
+        return machineState(machine, uninstallCredits, progress);
     }
 
-    private void collectFromMachine(
+    private long collectFromMachine(
             InventoryMachine machine,
             PlayerProgress progress,
-            Instant now,
-            boolean finalSettlement,
-            Map<String, Long> collectedResources,
-            AtomicLong collectedCredits
+            Instant now
     ) {
         ProductDefinition product = catalogService.get(
                 ProductType.MACHINE, machine.getMachineCode()
@@ -135,72 +117,22 @@ public class MachineCollectionService {
                 MachineProductionCalculator.calculate(
                         machine.getLastCollectedAt(),
                         now,
-                        product.productionPerHour()
+                        product.creditsPerHour()
                 );
 
-        // Resources accrue in whole units only. amount == 0 means no full
-        // unit yet: the cursor must not move and nothing is paid — except
-        // the final settlement below, which still owes the credit tail.
         if (accrual.amount() > 0) {
-            // Collect resources (stone, etc.) and write ledger entry
-            economyService.addResource(
-                    progress, product.producedResource(), accrual.amount()
-            );
-            // Write ledger for resource accrual
-            economyService.recordResourceOperation(
-                    machine.getUserId(),
-                    LedgerOperationType.OFFLINE_REWARD,
-                    product.producedResource(),
-                    accrual.amount(),
-                    progress.getCredits()
-            );
-            collectedResources.merge(
-                    product.producedResource(),
-                    accrual.amount(),
-                    Math::addExact
-            );
+            economyService.creditCredits(progress, accrual.amount());
+            economyService.recordCurrencyOperation(
+                    machine.getUserId(), LedgerOperationType.OFFLINE_REWARD, accrual.amount(),
+                    null, machine.getMachineCode(), null, progress.getCredits(), progress.getDiamonds());
         }
-
-        // Collect credits if configured and write ledger entry.
-        // The credit window must end exactly where the cursor advances to:
-        //   - regular collect: accrual.collectedThrough() — the same boundary
-        //     stored in lastCollectedAt below. Ending it at `now` would leave
-        //     the tail [collectedThrough, now] unpaid-but-credited here and
-        //     then pay it again on the next collect (cursor starts from
-        //     collectedThrough) — an unbounded source of duplicate credits.
-        //   - final settlement (uninstall): `now`, because the machine stops
-        //     and the cursor is reset to `now` — nothing will be paid later.
-        Instant creditWindowEnd = finalSettlement ? now : accrual.collectedThrough();
-        if (product.creditsPerHour() != null && product.creditsPerHour() > 0) {
-            long creditsAccrued = MachineProductionCalculator.calculate(
-                    machine.getLastCollectedAt(),
-                    creditWindowEnd,
-                    product.creditsPerHour()
-            ).amount();
-            if (creditsAccrued > 0) {
-                economyService.creditCredits(progress, creditsAccrued);
-                // Add to running total of collected credits
-                collectedCredits.updateAndGet(current -> Math.addExact(current, creditsAccrued));
-                economyService.recordCurrencyOperation(
-                        machine.getUserId(),
-                        LedgerOperationType.OFFLINE_REWARD,
-                        creditsAccrued,
-                        null,
-                        machine.getMachineCode(),
-                        null,
-                        progress.getCredits()
-                );
-            }
-        }
-
-        // The cursor lands exactly at the credit window end: the resource
-        // boundary for a regular collect, `now` for the final settlement.
-        machine.setLastCollectedAt(creditWindowEnd);
+        // Keep sub-credit time for the next collection; never pay the same interval twice.
+        machine.setLastCollectedAt(accrual.collectedThrough());
+        return accrual.amount();
     }
 
     private MachineStateResponse machineState(
             InventoryMachine machine,
-            Map<String, Long> collectedResources,
             long collectedCredits,
             PlayerProgress progress
     ) {
@@ -209,8 +141,8 @@ public class MachineCollectionService {
                 machine.isInstalled(),
                 machine.getInstalledAt(),
                 machine.getLastCollectedAt(),
-                collectedResources,
                 collectedCredits,
+                0L,
                 economyService.toBalance(progress)
         );
     }
@@ -235,7 +167,8 @@ public class MachineCollectionService {
     }
 
     private PlayerProgress getProgress(UUID userId) {
-        return progressRepository.findByUserId(userId)
+        // All currency-mutating machine operations acquire the player lock first.
+        return progressRepository.findByUserIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(
                         "PROGRESS_NOT_FOUND", "Player progress not found"
                 ));

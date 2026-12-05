@@ -145,7 +145,8 @@ public class ChallengeService {
                 null,
                 "challenge-" + challengeIndex,
                 null,
-                player.getCredits()
+                player.getCredits(),
+                player.getDiamonds()
         );
 
         claimed.add(challengeIndex);

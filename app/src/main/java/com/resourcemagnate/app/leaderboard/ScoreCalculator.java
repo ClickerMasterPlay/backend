@@ -7,8 +7,6 @@ import com.resourcemagnate.app.progress.PlayerProgress;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
-
 @Component
 @RequiredArgsConstructor
 public class ScoreCalculator {
@@ -24,7 +22,8 @@ public class ScoreCalculator {
         double clickPower = progress.getClickPower() != null
                 ? progress.getClickPower() : 1.0;
 
-        long totalResourcesValue = calculateResourcesValue(progress.getResources());
+        long diamonds = progress.getDiamonds() != null ? progress.getDiamonds() : 0L;
+        if (credits < 0 || diamonds < 0) throw new IllegalStateException("Invalid currency balance");
 
         double toolMultiplier = 1.0;
         if (equippedToolCode != null && !equippedToolCode.isBlank()) {
@@ -41,54 +40,25 @@ public class ScoreCalculator {
         // Machine production is not valued in the score yet.
         double machineProductionValue = 0;
 
-        long score = credits + totalResourcesValue
-                + (long) (clickPower * CLICK_POWER_WEIGHT)
-                + (long) (toolMultiplier * TOOL_MULTIPLIER_WEIGHT)
-                + (long) (machineProductionValue * MACHINE_PRODUCTION_WEIGHT);
+        long score = Math.addExact(credits, Math.multiplyExact(diamonds, 100L));
+        score = Math.addExact(score, (long) (clickPower * CLICK_POWER_WEIGHT));
+        score = Math.addExact(score, (long) (toolMultiplier * TOOL_MULTIPLIER_WEIGHT));
+        score = Math.addExact(score, (long) (machineProductionValue * MACHINE_PRODUCTION_WEIGHT));
 
         return new ScoreBreakdown(
                 score,
                 credits,
-                totalResourcesValue,
+                diamonds,
                 clickPower,
                 toolMultiplier,
                 machineProductionValue
         );
     }
 
-    private long calculateResourcesValue(Map<String, Object> resources) {
-        if (resources == null || resources.isEmpty()) {
-            return 0L;
-        }
-
-        long total = 0L;
-        for (Map.Entry<String, Object> entry : resources.entrySet()) {
-            String resourceCode = entry.getKey();
-            Object value = entry.getValue();
-            if (value instanceof Number number) {
-                long amount = number.longValue();
-                long resourceValue = getResourceBaseValue(resourceCode);
-                total += amount * resourceValue;
-            }
-        }
-        return total;
-    }
-
-    private long getResourceBaseValue(String resourceCode) {
-        return switch (resourceCode) {
-            case "stone" -> 1;
-            case "iron" -> 5;
-            case "gold" -> 20;
-            case "diamond" -> 100;
-            case "netherite" -> 500;
-            default -> 1;
-        };
-    }
-
     public record ScoreBreakdown(
             long score,
             long credits,
-            long totalResourcesValue,
+            long diamonds,
             double clickPower,
             double toolMultiplier,
             double machineProductionValue

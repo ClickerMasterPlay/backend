@@ -75,7 +75,7 @@ class InventoryAndMachineServiceTest {
         progress.setUserId(userId);
         progress.setCredits(100L);
         progress.setClickPower(1.0);
-        progress.setResources(Map.of());
+        progress.setDiamonds(3L);
     }
 
     @Test
@@ -101,9 +101,8 @@ class InventoryAndMachineServiceTest {
         assertEquals(false, response.tools().getFirst().equipped());
         assertEquals(1, response.machines().size());
         assertEquals("basic_miner", response.machines().getFirst().machineCode());
-        assertEquals("stone", response.machines().getFirst().resourceCode());
-        assertEquals(10L, response.machines().getFirst().productionPerHour());
-        assertEquals(20L, response.machines().getFirst().collectableAmount());
+        assertEquals(36000L, response.machines().getFirst().creditsPerHour());
+        assertEquals(72000L, response.machines().getFirst().collectableCredits());
     }
 
     @Test
@@ -127,83 +126,69 @@ class InventoryAndMachineServiceTest {
     }
 
     @Test
-    void collect_shouldAddResourcesAndPreservePartialProductionTime() {
-        // 2h15m at 10/hour = 22 units, with 3 minutes kept for the next collection.
+    void collect_shouldPayCreditsWithoutWaitingForAResourceStep() {
         InventoryMachine machine = machine(NOW.minusSeconds(8_100));
         when(userRepository.existsById(userId)).thenReturn(true);
         when(machineRepository.findAllByUserIdForUpdate(userId))
                 .thenReturn(List.of(machine));
-        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.findByUserIdForUpdate(userId)).thenReturn(Optional.of(progress));
         when(progressRepository.saveAndFlush(progress)).thenReturn(progress);
 
         MachineCollectionResponse response = collectionService.collect(userId);
 
-        assertEquals(22L, response.collectedResources().get("stone"));
-        assertEquals(22L, response.balance().resources().get("stone"));
-        assertEquals(NOW.minusSeconds(180), machine.getLastCollectedAt());
-        // Credit window ends at the same boundary as the cursor: 8100s - 180s
-        // = 7920s at 36000 credits/hour (10/s) — not the full 8100s to `now`.
-        assertEquals(79_200L, response.collectedCredits());
-        assertEquals(100L + 79_200L, response.balance().credits());
+        assertEquals(0L, response.collectedDiamonds());
+        assertEquals(3L, response.balance().diamonds());
+        assertEquals(NOW, machine.getLastCollectedAt());
+        assertEquals(81_000L, response.collectedCredits());
+        assertEquals(81_100L, response.balance().credits());
         verify(progressRepository).saveAndFlush(progress);
         verify(machineRepository).saveAll(List.of(machine));
     }
 
     @Test
     void collect_shouldNotPayTheSameCreditWindowTwiceAcrossCollections() {
-        // basic_miner: 1 stone per 360s, 36000 credits/hour = 10/second.
-        // Collecting every 700s must credit each instant exactly once: the
-        // credit window ends at the resource boundary (the cursor), never at
-        // `now` — otherwise the tail [boundary, now] is credited now and
-        // again on the next collect, whose window restarts from the cursor.
+        // After removing material production the cursor advances to each
+        // paid credit boundary. Collecting twice must not pay any interval twice.
         Instant t0 = NOW.minusSeconds(700);
         InventoryMachine machine = machine(t0);
         when(userRepository.existsById(userId)).thenReturn(true);
         when(machineRepository.findAllByUserIdForUpdate(userId))
                 .thenReturn(List.of(machine));
-        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.findByUserIdForUpdate(userId)).thenReturn(Optional.of(progress));
         when(progressRepository.saveAndFlush(progress)).thenReturn(progress);
 
-        // Collect #1 at t0+700s: 1 stone (360s), cursor -> t0+360s.
         MachineCollectionResponse first =
                 serviceAt(t0.plusSeconds(700)).collect(userId);
 
-        assertEquals(1L, first.collectedResources().get("stone"));
-        assertEquals(3_600L, first.collectedCredits()); // 360s * 10/s, not 7000
-        assertEquals(t0.plusSeconds(360), machine.getLastCollectedAt());
+        assertEquals(0L, first.collectedDiamonds());
+        assertEquals(7_000L, first.collectedCredits());
+        assertEquals(t0.plusSeconds(700), machine.getLastCollectedAt());
 
-        // Collect #2 at t0+1400s: window [t0+360, t0+1400] = 1040s -> 2 stones,
-        // cursor -> t0+1080s. Credits cover only [t0+360, t0+1080] = 720s —
-        // the 320s tail stays pending for the next collect instead of being
-        // paid a second time.
         MachineCollectionResponse second =
                 serviceAt(t0.plusSeconds(1_400)).collect(userId);
 
-        assertEquals(2L, second.collectedResources().get("stone"));
-        assertEquals(7_200L, second.collectedCredits()); // 720s * 10/s, not 10400
-        assertEquals(t0.plusSeconds(1_080), machine.getLastCollectedAt());
+        assertEquals(0L, second.collectedDiamonds());
+        assertEquals(7_000L, second.collectedCredits());
+        assertEquals(t0.plusSeconds(1_400), machine.getLastCollectedAt());
 
-        // Invariant: total credited time == cursor advancement, i.e. no
-        // instant was paid twice (buggy code: 7000 + 10400 = 17400 > 14000
-        // for 1400s of real time).
         long creditedSeconds =
                 (first.collectedCredits() + second.collectedCredits()) / 10;
-        assertEquals(1_080L, creditedSeconds);
-        assertEquals(100L + 10_800L, progress.getCredits());
+        assertEquals(1_400L, creditedSeconds);
+        assertEquals(14_100L, progress.getCredits());
     }
 
     @Test
     void collect_shouldNotWriteWhenNothingAccumulated() {
-        InventoryMachine machine = machine(NOW.minusSeconds(100));
+        InventoryMachine machine = machine(NOW.minusMillis(50));
         when(userRepository.existsById(userId)).thenReturn(true);
         when(machineRepository.findAllByUserIdForUpdate(userId))
                 .thenReturn(List.of(machine));
-        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.findByUserIdForUpdate(userId)).thenReturn(Optional.of(progress));
 
         MachineCollectionResponse response = collectionService.collect(userId);
 
-        assertEquals(Map.of(), response.collectedResources());
-        assertEquals(new BalanceResponse(100L, Map.of()), response.balance());
+        assertEquals(0L, response.collectedCredits());
+        assertEquals(new BalanceResponse(100L, 3L), response.balance());
         verify(progressRepository, never()).saveAndFlush(any());
         verify(machineRepository, never()).saveAll(any());
     }
@@ -237,7 +222,7 @@ class InventoryAndMachineServiceTest {
         when(machineRepository.findByUserIdAndMachineCodeForUpdate(
                 userId, "basic_miner"
         )).thenReturn(Optional.of(machine));
-        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.findByUserIdForUpdate(userId)).thenReturn(Optional.of(progress));
         when(machineRepository.saveAndFlush(machine)).thenReturn(machine);
 
         MachineStateResponse response = collectionService.install(
@@ -247,17 +232,17 @@ class InventoryAndMachineServiceTest {
         assertEquals(true, response.installed());
         assertEquals(NOW, response.installedAt());
         assertEquals(NOW, response.lastCollectedAt());
-        assertEquals(Map.of(), response.collectedResources());
+        assertEquals(0L, response.collectedCredits());
     }
 
     @Test
-    void uninstall_shouldCollectAccruedResourcesAndStopMachine() {
+    void uninstall_shouldCollectAccruedCreditsAndStopMachine() {
         InventoryMachine machine = machine(NOW.minusSeconds(7_200));
         when(userRepository.existsById(userId)).thenReturn(true);
         when(machineRepository.findByUserIdAndMachineCodeForUpdate(
                 userId, "basic_miner"
         )).thenReturn(Optional.of(machine));
-        when(progressRepository.findByUserId(userId)).thenReturn(Optional.of(progress));
+        when(progressRepository.findByUserIdForUpdate(userId)).thenReturn(Optional.of(progress));
         when(progressRepository.saveAndFlush(progress)).thenReturn(progress);
         when(machineRepository.saveAndFlush(machine)).thenReturn(machine);
 
@@ -266,8 +251,9 @@ class InventoryAndMachineServiceTest {
         );
 
         assertEquals(false, response.installed());
-        assertEquals(20L, response.collectedResources().get("stone"));
-        assertEquals(20L, response.balance().resources().get("stone"));
+        assertEquals(72000L, response.collectedCredits());
+        assertEquals(72100L, response.balance().credits());
+        assertEquals(3L, response.balance().diamonds());
         assertEquals(NOW, response.lastCollectedAt());
     }
 

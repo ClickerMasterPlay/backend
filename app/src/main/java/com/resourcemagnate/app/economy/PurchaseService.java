@@ -113,7 +113,8 @@ public class PurchaseService {
                 product.type(),
                 product.id(),
                 purchaseId,
-                progress.getCredits()
+                progress.getCredits(),
+                progress.getDiamonds()
         );
         challengeService.recordPurchase(userId, product.price());
 

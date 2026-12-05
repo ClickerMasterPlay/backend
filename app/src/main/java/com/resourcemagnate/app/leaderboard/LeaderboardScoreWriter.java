@@ -67,7 +67,7 @@ public class LeaderboardScoreWriter {
         current.setUserId(userId);
         current.setScore(breakdown.score());
         current.setCredits(breakdown.credits());
-        current.setTotalResourcesValue(breakdown.totalResourcesValue());
+        current.setDiamonds(breakdown.diamonds());
         current.setClickPower(breakdown.clickPower());
         current.setUpdatedAt(Instant.now());
         currentLeaderboardRepository.save(current);
@@ -122,7 +122,7 @@ public class LeaderboardScoreWriter {
             cl.setScore(su.score());
             cl.setRank(i + 1);
             cl.setCredits(su.breakdown().credits());
-            cl.setTotalResourcesValue(su.breakdown().totalResourcesValue());
+            cl.setDiamonds(su.breakdown().diamonds());
             cl.setClickPower(su.breakdown().clickPower());
             cl.setUpdatedAt(Instant.now());
             rows.add(cl);

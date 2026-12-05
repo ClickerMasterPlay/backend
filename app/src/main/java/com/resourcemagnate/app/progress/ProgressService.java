@@ -31,7 +31,7 @@ public class ProgressService {
                 .displayName(user.getDisplayName())
                 .credits(progress.getCredits())
                 .clickPower(progress.getClickPower())
-                .resources(progress.getResources())
+                .diamonds(progress.getDiamonds())
                 .equippedToolCode(progress.getEquippedToolCode())
                 .lastSeenAt(progress.getLastSeenAt())
                 .build();

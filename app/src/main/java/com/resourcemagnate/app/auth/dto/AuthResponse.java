@@ -7,7 +7,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.UUID;
-import java.util.Map;
 
 @Data
 @Builder
@@ -19,8 +18,10 @@ public class AuthResponse {
     private boolean isGuest;
     private String displayName;
     private Long credits;
+    private Long diamonds;
     private Double clickPower;
-    private Map<String, Long> offlineRewards;
+    @Builder.Default
+    private Long offlineDiamonds = 0L;
     @Builder.Default
     private Long offlineCredits = 0L;
 

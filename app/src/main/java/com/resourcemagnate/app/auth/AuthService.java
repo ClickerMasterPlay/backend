@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.time.Clock;
 import java.time.Instant;
@@ -47,12 +46,12 @@ public class AuthService {
                 .userId(userId)
                 .credits(0L)
                 .clickPower(1.0)
-                .resources(Map.of())
+                .diamonds(0L)
                 .version(0L)
                 .build();
         progressRepository.save(progress);
 
-        return buildResponse(user, progress, Map.of(), 0L);
+        return buildResponse(user, progress, 0L, 0L);
     }
 
     @Transactional
@@ -79,7 +78,7 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException("PROGRESS_NOT_FOUND", "Progress not found"));
 
         refreshTokenService.revokeAllForUser(guestUserId);
-        return buildResponse(user, progress, Map.of(), 0L);
+        return buildResponse(user, progress, 0L, 0L);
     }
 
     @Transactional
@@ -110,7 +109,7 @@ public class AuthService {
                 machineCollectionService.collect(user.getId());
 
         return buildResponse(user, progress,
-                offlineCollection.collectedResources(), offlineCollection.collectedCredits());
+                offlineCollection.collectedDiamonds(), offlineCollection.collectedCredits());
     }
 
     /** Rotates the refresh token and issues a fresh access token. */
@@ -125,7 +124,7 @@ public class AuthService {
         PlayerProgress progress = progressRepository.findByUserId(user.getId())
                 .orElseThrow(() -> new BusinessException("PROGRESS_NOT_FOUND", "Progress not found"));
 
-        return buildResponse(user, progress, Map.of(), 0L, rotation.next().rawToken());
+        return buildResponse(user, progress, 0L, 0L, rotation.next().rawToken());
     }
 
     /** Revokes the presented refresh session family; idempotent. */
@@ -139,14 +138,14 @@ public class AuthService {
 
     private AuthResponse buildResponse(User user,
                                        PlayerProgress progress,
-                                       Map<String, Long> offlineRewards,
+                                       Long offlineDiamonds,
                                        Long offlineCredits) {
-        return buildResponse(user, progress, offlineRewards, offlineCredits, null);
+        return buildResponse(user, progress, offlineDiamonds, offlineCredits, null);
     }
 
     private AuthResponse buildResponse(User user,
                                        PlayerProgress progress,
-                                       Map<String, Long> offlineRewards,
+                                       Long offlineDiamonds,
                                        Long offlineCredits,
                                        String existingRefreshToken) {
         String refreshToken = existingRefreshToken != null
@@ -158,8 +157,9 @@ public class AuthService {
                 .isGuest(user.isGuest())
                 .displayName(user.getDisplayName())
                 .credits(progress.getCredits())
+                .diamonds(progress.getDiamonds())
                 .clickPower(progress.getClickPower())
-                .offlineRewards(offlineRewards)
+                .offlineDiamonds(offlineDiamonds)
                 .offlineCredits(offlineCredits)
                 .accessToken(jwtService.createAccessToken(user.getId(), user.isGuest()))
                 .refreshToken(refreshToken)

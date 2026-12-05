@@ -13,8 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -63,28 +61,25 @@ public class EconomyService {
         }
     }
 
-    public void addResource(PlayerProgress progress, String resourceCode, long amount) {
-        if (resourceCode == null || resourceCode.isBlank()) {
-            throw new IllegalArgumentException("Resource code is required");
-        }
+    public void creditDiamonds(PlayerProgress progress, long amount) {
         if (amount < 0) {
-            throw new IllegalArgumentException("Resource amount must not be negative");
+            throw new IllegalArgumentException("Credit amount must not be negative");
         }
-
-        Map<String, Object> resources = new HashMap<>();
-        if (progress.getResources() != null) {
-            resources.putAll(progress.getResources());
-        }
-
-        long current = readResourceAmount(resources.get(resourceCode));
         try {
-            resources.put(resourceCode, Math.addExact(current, amount));
+            progress.setDiamonds(Math.addExact(requireValidDiamonds(progress), amount));
         } catch (ArithmeticException ex) {
-            throw new IllegalStateException(
-                    "Resource balance overflow: " + resourceCode, ex
-            );
+            throw new IllegalStateException("Diamonds balance overflow", ex);
         }
-        progress.setResources(resources);
+    }
+
+    public void debitDiamonds(PlayerProgress progress, long amount) {
+        if (amount < 0) throw new IllegalArgumentException("Debit amount must not be negative");
+        long current = requireValidDiamonds(progress);
+        if (current < amount) {
+            throw new BusinessException("INSUFFICIENT_FUNDS",
+                    "Insufficient diamonds: required " + amount + ", available " + current);
+        }
+        progress.setDiamonds(current - amount);
     }
 
     public void increaseClickPower(PlayerProgress progress, double increase) {
@@ -103,7 +98,8 @@ public class EconomyService {
             ProductType productType,
             String productId,
             UUID purchaseId,
-            long balanceAfter
+            long balanceAfter,
+            long diamondsBalanceAfter
     ) {
         LedgerEntry entry = new LedgerEntry();
         entry.setId(UUID.randomUUID());
@@ -114,43 +110,30 @@ public class EconomyService {
         entry.setProductId(productId);
         entry.setPurchaseId(purchaseId);
         entry.setBalanceAfter(balanceAfter);
+        entry.setDiamondsBalanceAfter(diamondsBalanceAfter);
         return ledgerRepository.save(entry);
     }
 
-    public LedgerEntry recordResourceOperation(
+    public LedgerEntry recordDiamondOperation(
             UUID userId,
             LedgerOperationType operationType,
-            String resourceCode,
-            long resourceAmount,
-            long creditBalanceAfter
+            long diamondAmount,
+            long creditBalanceAfter,
+            long diamondsBalanceAfter
     ) {
-        if (resourceCode == null || resourceCode.isBlank() || resourceAmount <= 0) {
-            throw new IllegalArgumentException("Valid resource reward is required");
-        }
         LedgerEntry entry = new LedgerEntry();
         entry.setId(UUID.randomUUID());
         entry.setUserId(userId);
         entry.setOperationType(operationType);
-        // amount — это дельта КРЕДИТОВ. Операция, начисляющая только ресурс,
-        // баланс кредитов не меняет, поэтому amount = 0; количество ресурса
-        // хранится исключительно в resource_amount. Раньше сюда писалось
-        // количество ресурса, из-за чего SUM(amount) по ledger не
-        // восстанавливал баланс кредитов (V9 backfill уже использует SUM(amount)).
         entry.setAmount(0L);
-        entry.setResourceCode(resourceCode);
-        entry.setResourceAmount(resourceAmount);
+        entry.setDiamondAmount(diamondAmount);
         entry.setBalanceAfter(creditBalanceAfter);
+        entry.setDiamondsBalanceAfter(diamondsBalanceAfter);
         return ledgerRepository.save(entry);
     }
 
     public BalanceResponse toBalance(PlayerProgress progress) {
-        Map<String, Long> resources = new HashMap<>();
-        if (progress.getResources() != null) {
-            progress.getResources().forEach((code, value) ->
-                    resources.put(code, readResourceAmount(value))
-            );
-        }
-        return new BalanceResponse(requireValidCredits(progress), Map.copyOf(resources));
+        return new BalanceResponse(requireValidCredits(progress), requireValidDiamonds(progress));
     }
 
     private long requireValidCredits(PlayerProgress progress) {
@@ -161,17 +144,9 @@ public class EconomyService {
         return credits;
     }
 
-    private long readResourceAmount(Object value) {
-        if (value == null) {
-            return 0L;
-        }
-        if (!(value instanceof Number number)) {
-            throw new IllegalStateException("Resource balance must be numeric: " + value);
-        }
-        long amount = number.longValue();
-        if (number.doubleValue() != amount || amount < 0) {
-            throw new IllegalStateException("Invalid resource balance: " + value);
-        }
-        return amount;
+    private long requireValidDiamonds(PlayerProgress progress) {
+        Long diamonds = progress.getDiamonds();
+        if (diamonds == null || diamonds < 0) throw new IllegalStateException("Invalid diamonds balance");
+        return diamonds;
     }
 }
