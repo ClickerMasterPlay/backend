@@ -61,17 +61,15 @@ public class ChallengeService {
     public long recordClickBatch(
             UUID userId,
             int clicks,
-            boolean blockDestroyed,
+            long blocksDestroyed,
             long creditsEarned
     ) {
-        if (clicks <= 0 || creditsEarned < 0) {
+        if (clicks <= 0 || blocksDestroyed < 0 || creditsEarned < 0) {
             throw new IllegalArgumentException("Invalid challenge click event");
         }
         ChallengeProgress progress = getOrCreateForUpdate(userId);
         progress.setTotalClicks(add(progress.getTotalClicks(), clicks, "clicks"));
-        if (blockDestroyed) {
-            progress.setBlocksBroken(add(progress.getBlocksBroken(), 1, "blocks broken"));
-        }
+        progress.setBlocksBroken(add(progress.getBlocksBroken(), blocksDestroyed, "blocks broken"));
         progress.setCreditsEarned(add(
                 progress.getCreditsEarned(), creditsEarned, "credits earned"
         ));

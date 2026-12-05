@@ -163,7 +163,7 @@ class GameServiceImplTest {
 
         verify(currentBlockRepository).save(currentBlock);
         verify(batchRepository).save(any(ProcessedClickBatch.class));
-        verify(challengeService).recordClickBatch(userId, 5, false, 5L);
+        verify(challengeService).recordClickBatch(userId, 5, 0L, 5L);
 
         verify(progressRepository).save(progress);
         verify(currentBlockRepository, never()).delete(any(CurrentBlock.class));
@@ -204,6 +204,46 @@ class GameServiceImplTest {
 
         verify(batchRepository, never())
                 .save(any(ProcessedClickBatch.class));
+    }
+
+    @Test
+    void processClickBatch_shouldRoundTheWholeBudgetOnceBeforeCarryingDamage() {
+        progress.setClickPower(1.2);
+        currentBlock.setCurrentHp(1);
+        var request = new ClickBatchRequest(batchId, 5); // ceil(5*1.2)=6, NOT 5*ceil(1.2)
+        stubAcceptedClick(request);
+        when(blockTypeRepository.findById("stone")).thenReturn(Optional.of(blockType));
+        var response = gameService.processClickBatch(userId, request);
+        assertEquals(6L, response.rewards().credits());
+        assertEquals(5, response.block().currentHp());
+        verify(challengeService).recordClickBatch(userId, 5, 1L, 6L);
+    }
+
+    @Test
+    void processClickBatch_shouldRejectInvalidOrUnrepresentablePowerBeforeWritingRewards() {
+        var request = new ClickBatchRequest(batchId, 5);
+        stubAcceptedClick(request);
+        for (double power : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY,
+                (double) Long.MAX_VALUE / 5}) {
+            progress.setClickPower(power);
+            assertThrows(IllegalStateException.class, () -> gameService.processClickBatch(userId, request));
+        }
+        verifyNoInteractions(economyService);
+        verify(batchRepository, never()).save(any());
+        verify(currentBlockRepository, never()).save(any());
+        verify(progressRepository, never()).save(any());
+    }
+
+    @Test
+    void processClickBatch_shouldStillRejectMalformedBatchesBeforeLoadingPlayer() {
+        for (Integer clicks : new Integer[]{null, 0, -1, 51}) {
+            assertThrows(BusinessException.class, () -> gameService.processClickBatch(
+                    userId, new ClickBatchRequest(batchId, clicks)));
+        }
+        assertThrows(BusinessException.class, () -> gameService.processClickBatch(userId, null));
+        assertThrows(BusinessException.class, () -> gameService.processClickBatch(
+                userId, new ClickBatchRequest(null, 5)));
+        verifyNoInteractions(userRepository, progressRepository, economyService);
     }
 
     @Test
@@ -267,7 +307,7 @@ class GameServiceImplTest {
         assertEquals(110L, response.balance().credits());
         assertEquals(2L, response.balance().resources().get("stone"));
         verify(progressRepository).save(progress);
-        verify(challengeService).recordClickBatch(userId, 10, true, 10L);
+        verify(challengeService).recordClickBatch(userId, 10, 1L, 10L);
         verify(economyService).recordCurrencyOperation(
                 userId,
                 LedgerOperationType.CLICK_REWARD,

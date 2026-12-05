@@ -39,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -83,12 +84,32 @@ class ChallengeServiceTest {
         when(challengeProgressRepository.findByUserIdForUpdate(userId))
                 .thenReturn(Optional.of(challengeProgress));
 
-        assertEquals(1L, challengeService.recordClickBatch(userId, 15, true, 2L));
+        assertEquals(1L, challengeService.recordClickBatch(userId, 15, 1L, 2L));
 
         assertEquals(15L, challengeProgress.getTotalClicks());
         assertEquals(1L, challengeProgress.getBlocksBroken());
         assertEquals(2L, challengeProgress.getCreditsEarned());
         verify(challengeProgressRepository).save(challengeProgress);
+    }
+
+    @Test
+    void recordsMultipleDestroyedBlocksButCountsClicksAndCreditsOnlyOnce() {
+        challengeProgress.setBlocksBroken(4);
+        challengeProgress.setTotalClicks(100);
+        challengeProgress.setCreditsEarned(200);
+        when(challengeProgressRepository.findByUserIdForUpdate(userId))
+                .thenReturn(Optional.of(challengeProgress));
+        assertEquals(11L, challengeService.recordClickBatch(userId, 50, 7L, 150L));
+        assertEquals(150L, challengeProgress.getTotalClicks());
+        assertEquals(350L, challengeProgress.getCreditsEarned());
+        verify(challengeProgressRepository).save(challengeProgress);
+    }
+
+    @Test
+    void rejectsNegativeDestroyedBlockCount() {
+        assertThrows(IllegalArgumentException.class,
+                () -> challengeService.recordClickBatch(userId, 5, -1L, 0L));
+        verifyNoInteractions(challengeProgressRepository);
     }
 
     @Test

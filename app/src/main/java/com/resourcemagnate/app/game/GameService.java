@@ -113,12 +113,13 @@ public class GameService {
             );
         }
 
+        long brokenBefore = challengeService.blocksBroken(userId);
         CurrentBlock currentBlock = currentBlockRepository
                 .findByUserIdForUpdate(userId)
                 .orElseGet(() -> createCurrentBlock(
                         user,
                         getBlockType(BlockProgression.typeCode(
-                                challengeService.blocksBroken(userId)
+                                brokenBefore
                         ))
                 ));
 
@@ -140,135 +141,43 @@ public class GameService {
         double rawDamage = request.clicks() * clickPower * toolMultiplier;
 
         if (!Double.isFinite(rawDamage) || rawDamage <= 0
-                || rawDamage > Long.MAX_VALUE) {
+                || rawDamage >= 0x1.0p63) {
             throw new IllegalStateException("Calculated damage is invalid");
         }
 
         long damage = (long) Math.ceil(rawDamage);
 
-        BlockType destroyedBlockType = currentBlock.getBlockType();
-        int remainingHp = currentBlock.getCurrentHp();
-
-        if (remainingHp <= 0) {
-            throw new IllegalStateException(
-                    "Current block has invalid HP: " + remainingHp
-            );
-        }
-
-        // Считаем эффективный урон, ограниченный остатком HP блока.
-        // Избыточный урон не дает дополнительной награды (protects against overkill).
-        long effectiveDamage = Math.min(damage, remainingHp);
-
-        // rewardCredits is the total reward for a block. Click power and tool
-        // multiplier are already reflected in effectiveDamage.
-        long rewardCredits = destroyedBlockType.getRewardCredits() == null
-                ? 0L : destroyedBlockType.getRewardCredits();
-        if (rewardCredits < 0 || destroyedBlockType.getMaxHp() <= 0) {
-            throw new IllegalStateException("Invalid block credit reward");
-        }
-        long clickCredits = (long) Math.ceil(
-                (double) effectiveDamage * rewardCredits / destroyedBlockType.getMaxHp()
-        );
-
-        if (damage < remainingHp) {
-            currentBlock.setCurrentHp((int) (remainingHp - damage));
-            currentBlockRepository.save(currentBlock);
-
-            // Начисляем credits за клики в этой пачке
-            if (clickCredits > 0) {
-                economyService.creditCredits(progress, clickCredits);
-                progressRepository.save(progress);
-                
+        BlockDamageCalculator.Result result = BlockDamageCalculator.calculate(
+                currentBlock, brokenBefore, damage, this::getBlockType);
+        for (BlockDamageCalculator.Reward reward : result.rewards()) {
+            if (reward.credits() > 0) {
+                economyService.creditCredits(progress, reward.credits());
                 economyService.recordCurrencyOperation(
-                        userId,
-                        LedgerOperationType.CLICK_REWARD,
-                        clickCredits,
-                        null,
-                        destroyedBlockType.getCode(),
-                        null,
-                        progress.getCredits()
-                );
+                        userId, LedgerOperationType.CLICK_REWARD, reward.credits(),
+                        null, reward.blockCode(), null, progress.getCredits());
             }
-
-            ClickBatchResponse response = new ClickBatchResponse(
-                    false,
-                    toBlockDto(currentBlock),
-                    new RewardsDto(clickCredits, Map.of()),
-                    toBalanceDto(progress)
-            );
-
-            challengeService.recordClickBatch(
-                    userId, request.clicks(), false, clickCredits
-            );
-            saveProcessedBatch(userId, request, response);
-            return response;
+            if (reward.resourceAmount() > 0) {
+                economyService.addResource(progress, reward.resourceCode(), reward.resourceAmount());
+                economyService.recordResourceOperation(
+                        userId, LedgerOperationType.CLICK_REWARD, reward.resourceCode(),
+                        reward.resourceAmount(), progress.getCredits());
+            }
         }
-
-        // No additional reward on destruction: credits were awarded for effective damage.
-        long totalCredits = clickCredits;
-
-        economyService.creditCredits(progress, totalCredits);
-
-        Map<String, Long> earnedResources = new HashMap<>();
-
-        String resourceCode = destroyedBlockType.getRewardResource();
-        int resourceAmount = destroyedBlockType.getRewardAmount() == null
-                ? 0
-                : destroyedBlockType.getRewardAmount();
-
-        if (resourceAmount < 0) {
-            throw new IllegalStateException("Negative block resource reward");
+        if (result.destroyed() > 0) {
+            // Only the final block is persisted, irrespective of how many were broken.
+            currentBlockRepository.delete(currentBlock);
+            currentBlockRepository.flush();
+            currentBlock = createCurrentBlock(user, result.type());
         }
-
-        if (resourceCode != null && !resourceCode.isBlank()
-                && resourceAmount > 0) {
-            economyService.addResource(progress, resourceCode, resourceAmount);
-            earnedResources.put(resourceCode, (long) resourceAmount);
-            // Добыча ресурсов блоком — основной источник ресурсов в игре,
-            // обязано отражаться в ledger наравне с начислением кредитов.
-            economyService.recordResourceOperation(
-                    userId,
-                    LedgerOperationType.CLICK_REWARD,
-                    resourceCode,
-                    resourceAmount,
-                    progress.getCredits()
-            );
-        }
-
+        currentBlock.setCurrentHp(result.currentHp());
+        currentBlock.setMaxHp(result.maxHp());
+        currentBlockRepository.save(currentBlock);
         progressRepository.save(progress);
-
-        economyService.recordCurrencyOperation(
-                userId,
-                LedgerOperationType.CLICK_REWARD,
-                totalCredits,
-                null,
-                destroyedBlockType.getCode(),
-                null,
-                progress.getCredits()
-        );
-
-        // Удаляем старый блок и сбрасываем изменения в БД,
-        // прежде чем создавать новый с тем же user_id.
-        currentBlockRepository.delete(currentBlock);
-        currentBlockRepository.flush();
-
-        long blocksBroken = challengeService.recordClickBatch(
-                userId, request.clicks(), true, totalCredits
-        );
-        CurrentBlock nextBlock = createCurrentBlock(user, getBlockType(
-                BlockProgression.typeCode(blocksBroken)
-        ));
-
-        currentBlockRepository.save(nextBlock);
-        currentBlockRepository.flush();
-
+        challengeService.recordClickBatch(
+                userId, request.clicks(), result.destroyed(), result.credits());
         ClickBatchResponse response = new ClickBatchResponse(
-                true,
-                toBlockDto(nextBlock),
-                new RewardsDto(totalCredits, Map.copyOf(earnedResources)),
-                toBalanceDto(progress)
-        );
-
+                result.destroyed() > 0, toBlockDto(currentBlock),
+                new RewardsDto(result.credits(), result.resources()), toBalanceDto(progress));
         saveProcessedBatch(userId, request, response);
         return response;
     }

@@ -93,7 +93,16 @@ class GameServiceOverkillTest {
             return null;
         }).when(economy).creditCredits(eq(progress), anyLong());
         if (Math.ceil(clicks * progress.getClickPower()) >= block.getCurrentHp()) {
-            when(blockTypes.findById("stone")).thenReturn(Optional.of(stone));
+            when(blockTypes.findById(anyString())).thenAnswer(invocation -> {
+                if ("stone".equals(invocation.getArgument(0))) return Optional.of(stone);
+                BlockType iron = new BlockType();
+                iron.setCode("iron");
+                iron.setRarity(BlockRarity.UNCOMMON);
+                iron.setMaxHp(25);
+                iron.setRewardCredits(25L);
+                iron.setRewardAmount(0);
+                return Optional.of(iron);
+            });
         }
         return service.processClickBatch(userId, request);
     }
@@ -104,27 +113,33 @@ class GameServiceOverkillTest {
         assertTrue(response.destroyed());
         assertEquals(10L, response.rewards().credits());
         assertEquals(110L, response.balance().credits());
-        verify(challenges).recordClickBatch(userId, 10, true, 10L);
+        verify(challenges).recordClickBatch(userId, 10, 1L, 10L);
         verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
                 eq(10L), isNull(), eq("stone"), isNull(), eq(110L));
     }
 
     @Test
-    void excessClicksDoNotIncreaseReward() {
+    void excessDamageIsSpentOnSubsequentBlocksWithoutBonusMultiplier() {
         var response = click(50);
         assertTrue(response.destroyed());
-        assertEquals(10L, response.rewards().credits());
-        assertEquals(110L, response.balance().credits());
-        verify(challenges).recordClickBatch(userId, 50, true, 10L);
+        assertEquals(50L, response.rewards().credits());
+        assertEquals(150L, response.balance().credits());
+        assertEquals("iron", response.block().type());
+        assertEquals(25, response.block().currentHp());
+        verify(challenges).recordClickBatch(userId, 50, 5L, 50L);
     }
 
     @Test
-    void damagedBlockPaysOnlyForRemainingHp() {
+    void damagedBlockPaysOnlyForRemainingHpAndTransfersTheRest() {
         block.setCurrentHp(2);
         var response = click(50);
         assertTrue(response.destroyed());
-        assertEquals(2L, response.rewards().credits());
-        assertEquals(102L, response.balance().credits());
+        assertEquals(50L, response.rewards().credits());
+        assertEquals(150L, response.balance().credits());
+        assertEquals("iron", response.block().type());
+        assertEquals(17, response.block().currentHp());
+        verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
+                eq(2L), isNull(), eq("stone"), isNull(), eq(102L));
     }
 
     @Test
@@ -134,16 +149,17 @@ class GameServiceOverkillTest {
         assertEquals(5, response.block().currentHp());
         assertEquals(5L, response.rewards().credits());
         assertEquals(105L, response.balance().credits());
-        verify(challenges).recordClickBatch(userId, 5, false, 5L);
+        verify(challenges).recordClickBatch(userId, 5, 0L, 5L);
         verify(blocks, never()).delete(any());
     }
 
     @Test
-    void upgradedPowerIncreasesDamageButNeverExceedsBlockReward() {
+    void upgradedPowerIsAppliedOnlyOnceToTheWholeDamageBudget() {
         progress.setClickPower(3.0);
         var response = click(5);
         assertTrue(response.destroyed());
-        assertEquals(10L, response.rewards().credits());
-        assertEquals(110L, response.balance().credits());
+        assertEquals(15L, response.rewards().credits());
+        assertEquals(115L, response.balance().credits());
+        assertEquals(5, response.block().currentHp());
     }
 }

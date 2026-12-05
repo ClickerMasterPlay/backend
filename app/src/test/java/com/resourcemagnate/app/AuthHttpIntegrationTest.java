@@ -32,6 +32,7 @@ class AuthHttpIntegrationTest {
     @Autowired private JwtEncoder encoder;
     @Autowired private AuthRateLimiter limiter;
     @Autowired private org.springframework.data.redis.core.StringRedisTemplate redis;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final HttpClient client = HttpClient.newHttpClient();
     private final List<UUID> createdUsers = new ArrayList<>();
 
@@ -59,10 +60,35 @@ class AuthHttpIntegrationTest {
     @AfterEach
     void cleanup() {
         createdUsers.forEach(id -> {
+            redis.delete("click_rate:" + id);
             redis.opsForZSet().remove(
                     com.resourcemagnate.app.leaderboard.LeaderboardService.REDIS_KEY, id.toString());
             users.deleteById(id);
         });
+    }
+
+    @Test
+    void clickBatchReturnsFinalBlockSummedRewardsAndIdenticalReplayOverHttp() throws Exception {
+        JsonNode guest = guest();
+        UUID userId = UUID.fromString(guest.get("userId").asText());
+        assertEquals(200, call("GET", "/game/current-block", null, token(guest)).statusCode());
+        jdbc.update("UPDATE current_blocks SET current_hp = 1 WHERE user_id = ?", userId);
+        Map<String, Object> body = Map.of("clientBatchId", UUID.randomUUID().toString(), "clicks", 50);
+        var first = call("POST", "/game/click-batch", body, token(guest));
+        assertEquals(200, first.statusCode(), first.body());
+        JsonNode result = mapper.readTree(first.body());
+        assertTrue(result.get("destroyed").asBoolean());
+        assertEquals("iron", result.get("block").get("type").asText());
+        assertEquals(16, result.get("block").get("currentHp").asInt());
+        assertEquals(50L, result.get("rewards").get("credits").asLong());
+        assertEquals(5L, result.get("rewards").get("resources").get("stone").asLong());
+        assertEquals(50L, result.get("balance").get("credits").asLong());
+        var replay = call("POST", "/game/click-batch", body, token(guest));
+        assertEquals(200, replay.statusCode(), replay.body());
+        assertEquals(result, mapper.readTree(replay.body()));
+        assertEquals(5L, jdbc.queryForObject(
+                "SELECT blocks_broken FROM challenge_progress WHERE user_id = ?", Long.class, userId));
+        assertFalse(result.has("blocksBroken"), "internal profile counter must stay private");
     }
 
     @Test
