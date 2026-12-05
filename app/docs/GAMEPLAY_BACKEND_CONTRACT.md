@@ -427,13 +427,17 @@ Claim разрешён, только если задание входит в т�
 
 | День | Награда |
 |---:|---|
-| 1 | `stone ×10` |
+| 1 | `credits ×10` (камни) |
 | 2 | `diamond ×1` |
-| 3 | `stone ×15`, `diamond ×1` |
-| 4 | `stone ×20` |
+| 3 | `credits ×15`, `diamond ×1` |
+| 4 | `credits ×20` |
 | 5 | `diamond ×2` |
-| 6 | `stone ×25`, `diamond ×2` |
-| 7 | `stone ×50`, `diamond ×5` |
+| 6 | `credits ×25`, `diamond ×2` |
+| 7 | `credits ×50`, `diamond ×5` |
+
+«Камни» в календаре — это валюта `credits`, не отдельный ресурс `stone`.
+За полный цикл выдаётся 120 credits и 11 алмазов. Другие ресурсы ежедневными
+наградами не создаются.
 
 Проверить доступность и увидеть текущую награду:
 
@@ -451,9 +455,51 @@ Idempotency-Key: <uuid>
 ```
 
 При потере ответа claim нужно повторить с тем же ключом. Сервер вернёт
-сохранённый результат, не начисляя ресурсы повторно. Второй claim с другим
+сохранённый результат, не начисляя валюту и алмазы повторно. Второй claim с другим
 ключом в ту же UTC-дату возвращает `DAILY_REWARD_ALREADY_CLAIMED`.
 
-Камни и алмазы начисляются в `player_progress.resources`. Для каждого ресурса
-создаётся запись ledger с типом `DAILY_REWARD`. Эти начисления не изменяют
-прогресс постоянного задания `earn`.
+В `/status` поле `reward` содержит ключи `credits` и/или `diamond`, например:
+
+```json
+{
+  "credits": 15,
+  "diamond": 1
+}
+```
+
+Успешный claim для третьего дня при исходных 100 credits и 2 алмазах:
+
+```json
+{
+  "cycleDay": 3,
+  "grantedCredits": 15,
+  "grantedResources": { "diamond": 1 },
+  "balance": {
+    "credits": 115,
+    "resources": { "diamond": 3 }
+  },
+  "resources": { "diamond": 3 },
+  "nextCycleDay": 4,
+  "nextAvailableAt": "2026-12-06T00:00:00Z"
+}
+```
+
+`grantedCredits` — дельта валюты, `grantedResources` — только выданные алмазы.
+`balance` — полный итоговый баланс, а прежнее поле `resources` сохранено как
+копия `balance.resources` для совместимости. В дни только с алмазами
+`grantedCredits` равен 0; в дни только с credits `grantedResources` пуст.
+
+Фронтенд показывает `reward.credits` как камни и после claim заменяет валюту
+на `balance.credits`, а алмазы — на `balance.resources.diamond`. Одного
+обновления `resources` недостаточно: оно больше не содержит камни-валюту.
+
+Credits начисляются в `player_progress.credits`, алмазы — в
+`player_progress.resources.diamond`. Ledger с типом `DAILY_REWARD` записывает
+credits как валютную дельту в `amount`, алмазы — в `resource_amount` с `amount = 0`.
+Эти начисления по-прежнему не изменяют прогресс постоянного задания `earn`.
+
+Исторические награды автоматически не конвертируются. Повтор старого ключа
+воспроизводит фактически выданную ранее награду, не начисляя credits заново.
+Для сохранённых до изменения ответов новые поля могут отсутствовать либо
+`balance` может быть `null`; в этом случае актуальный баланс нужно перечитать
+через `/api/v1/economy/balance`.

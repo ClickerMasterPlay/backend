@@ -92,6 +92,45 @@ class AuthHttpIntegrationTest {
     }
 
     @Test
+    void dailyRewardHttpSeparatesCreditsFromDiamondsAndReplaysWithoutDoublePayment() throws Exception {
+        int[] days = {1, 2, 3};
+        long[] credits = {10, 0, 15};
+        long[] diamonds = {0, 1, 1};
+        for (int i = 0; i < days.length; i++) {
+            JsonNode guest = guest();
+            UUID userId = UUID.fromString(guest.get("userId").asText());
+            jdbc.update("INSERT INTO daily_reward_progress (user_id, cycle_day) VALUES (?, ?)",
+                    userId, days[i]);
+            var status = call("GET", "/daily-rewards/status", null, token(guest));
+            assertEquals(200, status.statusCode(), status.body());
+            JsonNode reward = mapper.readTree(status.body()).get("reward");
+            assertFalse(reward.has("stone"));
+            assertEquals(credits[i], reward.path("credits").asLong());
+            assertEquals(diamonds[i], reward.path("diamond").asLong());
+            var request = HttpRequest.newBuilder(uri("/daily-rewards/claim"))
+                    .header("Authorization", "Bearer " + token(guest))
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var first = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, first.statusCode(), first.body());
+            JsonNode result = mapper.readTree(first.body());
+            assertEquals(credits[i], result.get("grantedCredits").asLong());
+            assertEquals(credits[i], result.get("balance").get("credits").asLong());
+            assertEquals(diamonds[i], result.get("grantedResources").path("diamond").asLong());
+            assertFalse(result.get("grantedResources").has("credits"));
+            assertFalse(result.get("grantedResources").has("stone"));
+            assertFalse(result.get("resources").has("stone"));
+            var replay = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, replay.statusCode(), replay.body());
+            assertEquals(result, mapper.readTree(replay.body()));
+            var balance = call("GET", "/economy/balance", null, token(guest));
+            assertEquals(credits[i], mapper.readTree(balance.body()).get("credits").asLong());
+            assertEquals(diamonds[i],
+                    mapper.readTree(balance.body()).get("resources").path("diamond").asLong());
+        }
+    }
+
+    @Test
     void invitationsReachEmailLookupAndShowCorrectUsersInBothDirections() throws Exception {
         JsonNode inviter = registered("Inviter");
         JsonNode recipient = registered("Recipient");

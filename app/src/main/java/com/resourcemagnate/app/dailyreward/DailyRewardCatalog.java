@@ -7,17 +7,18 @@ import java.util.Map;
 @Component
 public class DailyRewardCatalog {
 
-    public static final String STONE = "stone";
+    /** Stones in the UI are the credit currency, not a resource named "stone". */
+    public static final String CREDITS = "credits";
     public static final String DIAMOND = "diamond";
 
     private static final Map<Integer, Map<String, Long>> REWARDS = Map.of(
-            1, Map.of(STONE, 10L),
+            1, Map.of(CREDITS, 10L),
             2, Map.of(DIAMOND, 1L),
-            3, Map.of(STONE, 15L, DIAMOND, 1L),
-            4, Map.of(STONE, 20L),
+            3, Map.of(CREDITS, 15L, DIAMOND, 1L),
+            4, Map.of(CREDITS, 20L),
             5, Map.of(DIAMOND, 2L),
-            6, Map.of(STONE, 25L, DIAMOND, 2L),
-            7, Map.of(STONE, 50L, DIAMOND, 5L)
+            6, Map.of(CREDITS, 25L, DIAMOND, 2L),
+            7, Map.of(CREDITS, 50L, DIAMOND, 5L)
     );
 
     public Map<String, Long> rewardFor(int cycleDay) {

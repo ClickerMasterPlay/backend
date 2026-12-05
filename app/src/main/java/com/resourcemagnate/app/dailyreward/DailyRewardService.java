@@ -89,9 +89,16 @@ public class DailyRewardService {
 
         int claimedDay = dailyProgress.getCycleDay();
         Map<String, Long> reward = catalog.rewardFor(claimedDay);
-        reward.forEach((resourceCode, amount) ->
-                economyService.addResource(player, resourceCode, amount)
-        );
+        long grantedCredits = reward.getOrDefault(DailyRewardCatalog.CREDITS, 0L);
+        long grantedDiamonds = reward.getOrDefault(DailyRewardCatalog.DIAMOND, 0L);
+        if (grantedCredits > 0) {
+            economyService.creditCredits(player, grantedCredits);
+        }
+        Map<String, Long> grantedResources = grantedDiamonds > 0
+                ? Map.of(DailyRewardCatalog.DIAMOND, grantedDiamonds) : Map.of();
+        if (grantedDiamonds > 0) {
+            economyService.addResource(player, DailyRewardCatalog.DIAMOND, grantedDiamonds);
+        }
         playerProgressRepository.saveAndFlush(player);
 
         dailyProgress.setLastClaimedDate(today);
@@ -105,12 +112,15 @@ public class DailyRewardService {
         }
         dailyProgressRepository.saveAndFlush(dailyProgress);
 
+        var balance = economyService.toBalance(player);
         DailyRewardClaimResponse response = new DailyRewardClaimResponse(
                 claimedDay,
-                reward,
-                economyService.toBalance(player).resources(),
+                grantedResources,
+                balance.resources(),
                 dailyProgress.getCycleDay(),
-                nextResetAt(today)
+                nextResetAt(today),
+                grantedCredits,
+                balance
         );
 
         DailyRewardClaim claim = new DailyRewardClaim();
@@ -124,15 +134,16 @@ public class DailyRewardService {
         claim.setClaimedAt(clock.instant());
         claimRepository.saveAndFlush(claim);
 
-        reward.forEach((resourceCode, amount) ->
-                economyService.recordResourceOperation(
-                        userId,
-                        LedgerOperationType.DAILY_REWARD,
-                        resourceCode,
-                        amount,
-                        player.getCredits()
-                )
-        );
+        if (grantedCredits > 0) {
+            economyService.recordCurrencyOperation(
+                    userId, LedgerOperationType.DAILY_REWARD, grantedCredits,
+                    null, null, null, player.getCredits());
+        }
+        if (grantedDiamonds > 0) {
+            economyService.recordResourceOperation(
+                    userId, LedgerOperationType.DAILY_REWARD, DailyRewardCatalog.DIAMOND,
+                    grantedDiamonds, player.getCredits());
+        }
         return response;
     }
 
