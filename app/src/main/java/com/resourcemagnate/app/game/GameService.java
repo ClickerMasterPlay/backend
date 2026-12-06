@@ -3,6 +3,7 @@ package com.resourcemagnate.app.game;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resourcemagnate.app.challenge.ChallengeService;
+import com.resourcemagnate.app.city.CityClickBonusService;
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.model.LedgerOperationType;
@@ -42,6 +43,7 @@ public class GameService {
     private final ObjectMapper objectMapper;
     private final EconomyService economyService;
     private final ChallengeService challengeService;
+    private final CityClickBonusService cityClickBonusService;
 
     @Transactional
     public BlockStateDto getCurrentBlock(UUID userId) {
@@ -135,15 +137,7 @@ public class GameService {
             );
         }
 
-        // Урон округляем вверх, чтобы дробный урон не терялся.
-        double rawDamage = request.clicks() * clickPower * toolMultiplier;
-
-        if (!Double.isFinite(rawDamage) || rawDamage <= 0
-                || rawDamage >= 0x1.0p63) {
-            throw new IllegalStateException("Calculated damage is invalid");
-        }
-
-        long damage = (long) Math.ceil(rawDamage);
+        long damage = cityClickBonusService.damage(userId, request.clicks(), clickPower, toolMultiplier);
 
         BlockDamageCalculator.Result result = BlockDamageCalculator.calculate(
                 currentBlock, brokenBefore, damage, this::getBlockType);

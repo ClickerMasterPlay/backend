@@ -9,6 +9,7 @@ import com.resourcemagnate.app.challenge.model.ClaimedChallenge;
 import com.resourcemagnate.app.challenge.repository.ChallengeProgressRepository;
 import com.resourcemagnate.app.challenge.repository.ClaimedChallengeRepository;
 import com.resourcemagnate.app.common.exception.BusinessException;
+import com.resourcemagnate.app.city.CityClickBonusService;
 import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.model.LedgerOperationType;
 import com.resourcemagnate.app.game.model.Tool;
@@ -41,6 +42,7 @@ public class ChallengeService {
     private final ToolRepository toolRepository;
     private final EconomyService economyService;
     private final Clock clock;
+    private final CityClickBonusService cityClickBonusService;
 
     @Transactional
     public ChallengeListResponse getChallenges(UUID userId) {
@@ -245,7 +247,7 @@ public class ChallengeService {
         }
         String toolCode = progress.getEquippedToolCode();
         if (toolCode == null || toolCode.isBlank()) {
-            return base;
+            return cityClickBonusService.effectivePower(progress.getUserId(), base, 1.0);
         }
         Tool tool = toolRepository.findById(toolCode)
                 .orElseThrow(() -> new IllegalStateException(
@@ -255,7 +257,7 @@ public class ChallengeService {
         if (multiplier == null || !Double.isFinite(multiplier) || multiplier <= 0) {
             throw new IllegalStateException("Invalid tool power multiplier: " + toolCode);
         }
-        return base * multiplier;
+        return cityClickBonusService.effectivePower(progress.getUserId(), base, multiplier);
     }
 
     private Set<Integer> claimedIndexes(UUID userId) {

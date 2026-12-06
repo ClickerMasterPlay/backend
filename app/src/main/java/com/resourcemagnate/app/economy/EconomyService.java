@@ -136,6 +136,27 @@ public class EconomyService {
         return new BalanceResponse(requireValidCredits(progress), requireValidDiamonds(progress));
     }
 
+    public LedgerEntry recordCityOperation(
+            UUID userId, LedgerOperationType type, long credits, long diamonds,
+            String buildingCode, UUID operationId, BalanceResponse balance
+    ) {
+        if ((type != LedgerOperationType.CITY_BUILD && type != LedgerOperationType.CITY_INCOME)
+                || operationId == null) {
+            throw new IllegalArgumentException("Invalid city ledger operation");
+        }
+        LedgerEntry entry = new LedgerEntry();
+        entry.setId(UUID.randomUUID());
+        entry.setUserId(userId);
+        entry.setOperationType(type);
+        entry.setAmount(credits);
+        entry.setDiamondAmount(diamonds);
+        entry.setProductId(buildingCode);
+        entry.setCityOperationId(operationId);
+        entry.setBalanceAfter(balance.credits());
+        entry.setDiamondsBalanceAfter(balance.diamonds());
+        return ledgerRepository.save(entry);
+    }
+
     private long requireValidCredits(PlayerProgress progress) {
         Long credits = progress.getCredits();
         if (credits == null || credits < 0) {

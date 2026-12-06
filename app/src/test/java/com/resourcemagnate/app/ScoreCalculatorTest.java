@@ -1,19 +1,39 @@
 package com.resourcemagnate.app;
 
-import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
+import com.resourcemagnate.app.economy.catalog.ToolCatalogService;
+import com.resourcemagnate.app.game.model.Tool;
+import com.resourcemagnate.app.game.repository.ToolRepository;
 import com.resourcemagnate.app.leaderboard.ScoreCalculator;
 import com.resourcemagnate.app.progress.PlayerProgress;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.*;
 
 class ScoreCalculatorTest {
 
-    private final ScoreCalculator calculator =
-            new ScoreCalculator(new ProductCatalogService());
+    private final ToolRepository tools = mock(ToolRepository.class);
+    private final ScoreCalculator calculator = new ScoreCalculator(new ToolCatalogService(tools));
+
+    @BeforeEach
+    void definitions() {
+        var iron = new Tool();
+        iron.setPowerMultiplier(1.8);
+        when(tools.findById("iron_pickaxe")).thenReturn(Optional.of(iron));
+        var city = new Tool();
+        city.setPowerMultiplier(2.0);
+        when(tools.findById("city_pickaxe")).thenReturn(Optional.of(city));
+    }
+
+    @Test
+    void earnedCityToolContributesItsRealMultiplier() {
+        var score = calculator.calculate(progress(100, 1, 0), "city_pickaxe");
+        assertEquals(2.0, score.toolMultiplier());
+        assertEquals(120L, score.score());
+    }
 
     private PlayerProgress progress(long credits, double clickPower,
                                      long diamonds) {

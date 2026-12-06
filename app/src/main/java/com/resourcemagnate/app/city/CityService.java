@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -37,10 +38,13 @@ public class CityService {
         if (!users.existsById(userId)) throw new BusinessException("USER_NOT_FOUND", "User not found");
         var player = players.findByUserId(userId).orElseThrow(
                 () -> new BusinessException("PROGRESS_NOT_FOUND", "Player progress not found"));
-        BalanceResponse balance = economy.toBalance(player);
-        Instant now = clock.instant();
+        return describe(economy.toBalance(player), buildings.findAllByUserId(userId), clock.instant());
+    }
+
+    /** Build a response from an already consistent snapshot, including after a command. */
+    public CityResponse describe(BalanceResponse balance, List<CityBuilding> persisted, Instant now) {
         var built = new EnumMap<CityBuildingCode, CityBuilding>(CityBuildingCode.class);
-        for (CityBuilding building : buildings.findAllByUserId(userId)) {
+        for (CityBuilding building : persisted) {
             built.put(catalog.get(building.getBuildingCode()).code(), building);
         }
         CityBuildingCode next = catalog.getBuildings().stream()

@@ -8,7 +8,7 @@ Backend-приложение на Spring Boot с использованием Po
 Контракт JWT и refresh-токенов: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
 Приглашения, отклонение и ошибки друзей: [`docs/FRIENDS.md`](docs/FRIENDS.md).
 Две валюты и изменения API V18: [`docs/TWO_CURRENCY_MIGRATION.md`](docs/TWO_CURRENCY_MIGRATION.md).
-Каталог города и чтение карты: [`docs/CITY_BACKEND_CONTRACT.md`](docs/CITY_BACKEND_CONTRACT.md).
+Город: каталог, карта, строительство и сбор: [`docs/CITY_BACKEND_CONTRACT.md`](docs/CITY_BACKEND_CONTRACT.md).
 Игровые запросы требуют `Authorization: Bearer <accessToken>`; `X-User-Id`
 по умолчанию больше не принимается. В профилях, отличных от `local`,
 перед запуском задайте `AUTH_JWT_SECRET` (Base64 от случайных 32+ байт).

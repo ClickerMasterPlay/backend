@@ -3,6 +3,8 @@ package com.resourcemagnate.app.economy;
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
 import com.resourcemagnate.app.economy.catalog.ProductDefinition;
+import com.resourcemagnate.app.economy.catalog.ToolCatalogService;
+import com.resourcemagnate.app.city.CityClickBonusService;
 import com.resourcemagnate.app.economy.dto.InventoryMachineResponse;
 import com.resourcemagnate.app.economy.dto.InventoryResponse;
 import com.resourcemagnate.app.economy.dto.InventoryToolResponse;
@@ -32,6 +34,8 @@ public class InventoryService {
     private final ProductCatalogService catalogService;
     private final PlayerProgressRepository progressRepository;
     private final Clock clock;
+    private final ToolCatalogService toolCatalogService;
+    private final CityClickBonusService cityClickBonusService;
 
     @Transactional(readOnly = true)
     public InventoryResponse getInventory(UUID userId) {
@@ -43,12 +47,10 @@ public class InventoryService {
                 .findAllByUserIdOrderByAcquiredAtAsc(userId)
                 .stream()
                 .map(item -> {
-                    ProductDefinition product = catalogService.get(
-                            ProductType.TOOL, item.getToolCode()
-                    );
+                    double multiplier = toolCatalogService.getMultiplier(item.getToolCode());
                     return new InventoryToolResponse(
                             item.getToolCode(),
-                            product.toolMultiplier(),
+                            multiplier,
                             item.getToolCode().equals(progress.getEquippedToolCode()),
                             item.getAcquiredAt()
                     );
@@ -93,11 +95,11 @@ public class InventoryService {
         if (!toolRepository.existsByUserIdAndToolCode(userId, toolCode)) {
             throw new BusinessException("TOOL_NOT_OWNED", "Tool is not owned by the player");
         }
-        ProductDefinition tool = catalogService.get(ProductType.TOOL, toolCode);
+        double multiplier = toolCatalogService.getMultiplier(toolCode);
         PlayerProgress progress = getProgressForUpdate(userId);
         progress.setEquippedToolCode(toolCode);
         progressRepository.saveAndFlush(progress);
-        return equipment(progress, tool.toolMultiplier());
+        return equipment(progress, multiplier);
     }
 
     @Transactional
@@ -120,7 +122,7 @@ public class InventoryService {
                 progress.getEquippedToolCode(),
                 basePower,
                 multiplier,
-                basePower * multiplier
+                cityClickBonusService.effectivePower(progress.getUserId(), basePower, multiplier)
         );
     }
 

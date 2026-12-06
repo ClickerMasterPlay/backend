@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.stream.Collectors;
 
@@ -67,7 +68,8 @@ public class GlobalExceptionHandler {
                     "CHALLENGE_NOT_COMPLETED", "PURCHASE_IN_PROGRESS",
                     "DAILY_REWARD_ALREADY_CLAIMED", "INVITATION_ALREADY_SENT",
                     "INVITATION_ALREADY_RECEIVED", "ALREADY_FRIENDS", "FRIEND_BLOCKED",
-                    "CONCURRENT_MODIFICATION" ->
+                    "CONCURRENT_MODIFICATION", "CITY_BUILDING_LOCKED",
+                    "CITY_BUILDING_ALREADY_BUILT", "CITY_BUILD_IN_PROGRESS" ->
                     HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };
@@ -75,6 +77,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(status)
                 .body(ApiError.of(ex.getErrorCode(), ex.getMessage()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest().body(ApiError.of(
+                "VALIDATION_ERROR", "Invalid value for " + ex.getName()));
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)

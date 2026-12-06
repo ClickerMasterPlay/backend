@@ -28,7 +28,7 @@ public class CityEffectService {
                 case CityBuildingEffect.ClickBonus effect ->
                         clickBonus = Math.addExact(clickBonus, effect.clickDamageBonusPercent());
                 case CityBuildingEffect.Completion ignored -> completed = true;
-                case CityBuildingEffect.ToolGrant ignored -> { /* Granted only by future build command. */ }
+                case CityBuildingEffect.ToolGrant ignored -> { /* Granted only by the build command. */ }
             }
         }
         return new Summary(new CityProductionResponse(creditsPerHour, diamondsPerDay),

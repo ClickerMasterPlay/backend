@@ -13,8 +13,9 @@ import java.util.UUID;
 
 public interface CityBuildingRepository extends JpaRepository<CityBuilding, CityBuildingId> {
     List<CityBuilding> findAllByUserId(UUID userId);
+    boolean existsByUserIdAndBuildingCode(UUID userId, String buildingCode);
 
-    // Future writes must acquire player_progress FOR UPDATE before this lock.
+    // Writes must acquire player_progress FOR UPDATE before this lock.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from CityBuilding b where b.userId = :userId order by b.buildingCode")
     List<CityBuilding> findAllByUserIdForUpdate(@Param("userId") UUID userId);

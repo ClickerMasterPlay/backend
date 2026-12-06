@@ -10,6 +10,9 @@ import com.resourcemagnate.app.challenge.model.ClaimedChallenge;
 import com.resourcemagnate.app.challenge.repository.ChallengeProgressRepository;
 import com.resourcemagnate.app.challenge.repository.ClaimedChallengeRepository;
 import com.resourcemagnate.app.common.exception.BusinessException;
+import com.resourcemagnate.app.city.CityClickBonusService;
+import com.resourcemagnate.app.city.CityCatalogService;
+import com.resourcemagnate.app.city.repository.CityBuildingRepository;
 import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.dto.BalanceResponse;
 import com.resourcemagnate.app.economy.model.LedgerOperationType;
@@ -41,6 +44,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 @ExtendWith(MockitoExtension.class)
 class ChallengeServiceTest {
@@ -67,7 +71,8 @@ class ChallengeServiceTest {
                 playerProgressRepository,
                 toolRepository,
                 economyService,
-                Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC)
+                Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC),
+                new CityClickBonusService(mock(CityBuildingRepository.class), new CityCatalogService())
         );
         userId = UUID.randomUUID();
         challengeProgress = new ChallengeProgress();

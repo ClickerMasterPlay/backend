@@ -2,6 +2,12 @@ package com.resourcemagnate.app;
 
 import com.resourcemagnate.app.economy.*;
 import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
+import com.resourcemagnate.app.economy.catalog.ToolCatalogService;
+import com.resourcemagnate.app.city.CityCatalogService;
+import com.resourcemagnate.app.city.CityClickBonusService;
+import com.resourcemagnate.app.city.repository.CityBuildingRepository;
+import com.resourcemagnate.app.game.repository.ToolRepository;
+import com.resourcemagnate.app.game.model.Tool;
 import com.resourcemagnate.app.economy.dto.BalanceResponse;
 import com.resourcemagnate.app.economy.dto.InventoryResponse;
 import com.resourcemagnate.app.economy.dto.MachineCollectionResponse;
@@ -42,6 +48,7 @@ class InventoryAndMachineServiceTest {
     @Mock private InventoryToolRepository toolRepository;
     @Mock private InventoryMachineRepository machineRepository;
     @Mock private LedgerRepository ledgerRepository;
+    @Mock private ToolRepository toolDefinitions;
 
     private InventoryService inventoryService;
     private MachineCollectionService collectionService;
@@ -59,7 +66,9 @@ class InventoryAndMachineServiceTest {
         );
         inventoryService = new InventoryService(
                 userRepository, toolRepository, machineRepository, catalog,
-                progressRepository, clock
+                progressRepository, clock,
+                new ToolCatalogService(toolDefinitions),
+                new CityClickBonusService(mock(CityBuildingRepository.class), new CityCatalogService())
         );
         collectionService = new MachineCollectionService(
                 userRepository,
@@ -76,6 +85,10 @@ class InventoryAndMachineServiceTest {
         progress.setCredits(100L);
         progress.setClickPower(1.0);
         progress.setDiamonds(3L);
+        var iron = new Tool();
+        iron.setCode("iron_pickaxe");
+        iron.setPowerMultiplier(1.8);
+        lenient().when(toolDefinitions.findById("iron_pickaxe")).thenReturn(Optional.of(iron));
     }
 
     @Test

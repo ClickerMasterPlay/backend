@@ -115,4 +115,96 @@ class CityHttpIntegrationTest {
         assertEquals(404, response.statusCode(), response.body());
         assertEquals("USER_NOT_FOUND", mapper.readTree(response.body()).path("error_code").asText());
     }
+
+    private HttpResponse<String> post(String path, String token, String key) throws Exception {
+        var request = HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.noBody());
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        if (key != null) request.header("Idempotency-Key", key);
+        return send(request.build());
+    }
+
+    @Test
+    void buildRequiresBearerAndValidKeyAndReturnsSpecificErrors() throws Exception {
+        var guest = guest();
+        String path = "/city/buildings/gray_house/build";
+        assertEquals(401, post(path, null, UUID.randomUUID().toString()).statusCode());
+        assertEquals(401, post("/city/collect", null, null).statusCode());
+        var missing = post(path, guest.getAccessToken(), null);
+        assertEquals(400, missing.statusCode(), missing.body());
+        assertEquals("VALIDATION_ERROR", mapper.readTree(missing.body()).path("error_code").asText());
+        var malformed = post(path, guest.getAccessToken(), "not-a-uuid");
+        assertEquals(400, malformed.statusCode(), malformed.body());
+        assertEquals("VALIDATION_ERROR", mapper.readTree(malformed.body()).path("error_code").asText());
+        var unknown = post("/city/buildings/unknown/build", guest.getAccessToken(), UUID.randomUUID().toString());
+        assertEquals(404, unknown.statusCode(), unknown.body());
+        assertEquals("CITY_BUILDING_NOT_FOUND", mapper.readTree(unknown.body()).path("error_code").asText());
+        var locked = post("/city/buildings/castle/build", guest.getAccessToken(), UUID.randomUUID().toString());
+        assertEquals(409, locked.statusCode(), locked.body());
+        assertEquals("CITY_BUILDING_LOCKED", mapper.readTree(locked.body()).path("error_code").asText());
+        var poor = post(path, guest.getAccessToken(), UUID.randomUUID().toString());
+        assertEquals(409, poor.statusCode(), poor.body());
+        assertEquals("INSUFFICIENT_FUNDS", mapper.readTree(poor.body()).path("error_code").asText());
+    }
+
+    @Test
+    void buildAndReplayUseServerCostsAndCollectReturnsFinalBalance() throws Exception {
+        var guest = guest();
+        jdbc.update("UPDATE player_progress SET credits = 2000000, diamonds = 7 WHERE user_id = ?",
+                guest.getUserId());
+        String key = UUID.randomUUID().toString();
+        var built = post("/city/buildings/gray_house/build", guest.getAccessToken(), key);
+        assertEquals(200, built.statusCode(), built.body());
+        var result = mapper.readTree(built.body());
+        assertEquals("gray_house", result.path("buildingCode").asText());
+        assertEquals(1_500_000, result.path("spent").path("credits").asLong());
+        assertEquals(0, result.path("spent").path("diamonds").asLong());
+        assertEquals(500_000, result.path("balance").path("credits").asLong());
+        assertEquals(7, result.path("balance").path("diamonds").asLong());
+        assertTrue(result.path("grantedToolCode").isNull());
+        assertEquals("blue_house", result.path("city").path("nextBuildingCode").asText());
+        assertEquals("BUILT", result.path("city").path("buildings").get(0).path("status").asText());
+        var replay = post("/city/buildings/gray_house/build", guest.getAccessToken(), key);
+        assertEquals(200, replay.statusCode(), replay.body());
+        assertEquals(result, mapper.readTree(replay.body()));
+        var already = post("/city/buildings/gray_house/build", guest.getAccessToken(), UUID.randomUUID().toString());
+        assertEquals(409, already.statusCode());
+        assertEquals("CITY_BUILDING_ALREADY_BUILT", mapper.readTree(already.body()).path("error_code").asText());
+        var reused = post("/city/buildings/blue_house/build", guest.getAccessToken(), key);
+        assertEquals(409, reused.statusCode());
+        assertEquals("IDEMPOTENCY_KEY_REUSED", mapper.readTree(reused.body()).path("error_code").asText());
+        jdbc.update("""
+                UPDATE city_buildings SET built_at = CURRENT_TIMESTAMP - INTERVAL '72 hours',
+                last_collected_at = CURRENT_TIMESTAMP - INTERVAL '72 hours' WHERE user_id = ?
+                """, guest.getUserId());
+        var collected = post("/city/collect", guest.getAccessToken(), null);
+        assertEquals(200, collected.statusCode(), collected.body());
+        var income = mapper.readTree(collected.body());
+        assertEquals(432_000, income.path("collectedCredits").asLong());
+        assertEquals(0, income.path("collectedDiamonds").asLong());
+        assertEquals(932_000, income.path("balance").path("credits").asLong());
+        assertEquals(7, income.path("balance").path("diamonds").asLong());
+        assertEquals(income.path("balance"), income.path("city").path("balance"));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM ledger WHERE user_id = ?",
+                Integer.class, guest.getUserId()));
+    }
+
+    @Test
+    void anotherPlayersKeyCannotReplayOrSpendAndEmptyCollectionIsSafe() throws Exception {
+        var guest = guest();
+        var other = guest();
+        jdbc.update("UPDATE player_progress SET credits = 2000000 WHERE user_id = ?", guest.getUserId());
+        String key = UUID.randomUUID().toString();
+        assertEquals(200, post("/city/buildings/gray_house/build", guest.getAccessToken(), key).statusCode());
+        var foreign = post("/city/buildings/gray_house/build", other.getAccessToken(), key);
+        assertEquals(409, foreign.statusCode());
+        assertEquals("IDEMPOTENCY_KEY_REUSED", mapper.readTree(foreign.body()).path("error_code").asText());
+        var empty = post("/city/collect", other.getAccessToken(), null);
+        assertEquals(200, empty.statusCode(), empty.body());
+        var json = mapper.readTree(empty.body());
+        assertEquals(0, json.path("collectedCredits").asLong());
+        assertEquals(0, json.path("collectedDiamonds").asLong());
+        assertEquals(0, json.path("city").path("builtCount").asInt());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ledger WHERE user_id = ?",
+                Integer.class, other.getUserId()));
+    }
 }

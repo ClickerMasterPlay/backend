@@ -2,6 +2,9 @@ package com.resourcemagnate.app;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resourcemagnate.app.challenge.ChallengeService;
+import com.resourcemagnate.app.city.CityCatalogService;
+import com.resourcemagnate.app.city.CityClickBonusService;
+import com.resourcemagnate.app.city.repository.CityBuildingRepository;
 import com.resourcemagnate.app.economy.EconomyService;
 import com.resourcemagnate.app.economy.model.LedgerOperationType;
 import com.resourcemagnate.app.game.ClickRateLimiter;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
@@ -36,6 +40,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class GameServiceOverkillTest {
+    @Spy CityClickBonusService cityClickBonusService =
+            new CityClickBonusService(mock(CityBuildingRepository.class), new CityCatalogService());
     @Mock UserRepository users;
     @Mock PlayerProgressRepository progressRepository;
     @Mock BlockTypeRepository blockTypes;

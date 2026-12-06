@@ -1,8 +1,6 @@
 package com.resourcemagnate.app.leaderboard;
 
-import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
-import com.resourcemagnate.app.economy.catalog.ProductDefinition;
-import com.resourcemagnate.app.economy.model.ProductType;
+import com.resourcemagnate.app.economy.catalog.ToolCatalogService;
 import com.resourcemagnate.app.progress.PlayerProgress;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -11,7 +9,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ScoreCalculator {
 
-    private final ProductCatalogService catalogService;
+    private final ToolCatalogService toolCatalogService;
 
     private static final double CLICK_POWER_WEIGHT = 10.0;
     private static final double TOOL_MULTIPLIER_WEIGHT = 5.0;
@@ -27,14 +25,7 @@ public class ScoreCalculator {
 
         double toolMultiplier = 1.0;
         if (equippedToolCode != null && !equippedToolCode.isBlank()) {
-            try {
-                ProductDefinition tool = catalogService.get(
-                        ProductType.TOOL, equippedToolCode
-                );
-                toolMultiplier = tool.toolMultiplier();
-            } catch (Exception ignored) {
-                toolMultiplier = 1.0;
-            }
+            toolMultiplier = toolCatalogService.findMultiplier(equippedToolCode).orElse(1.0);
         }
 
         // Machine production is not valued in the score yet.
