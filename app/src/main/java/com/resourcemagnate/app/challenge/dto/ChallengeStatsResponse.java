@@ -1,8 +1,10 @@
 package com.resourcemagnate.app.challenge.dto;
 
+import java.math.BigDecimal;
+
 public record ChallengeStatsResponse(
         long clicks,
-        long earned,
+        BigDecimal earned,
         long spent,
         long buys,
         long level,

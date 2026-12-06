@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Data
 @Builder
@@ -17,7 +18,7 @@ public class AuthResponse {
     @JsonProperty("isGuest")
     private boolean isGuest;
     private String displayName;
-    private Long credits;
+    private BigDecimal credits;
     private Long diamonds;
     private Double clickPower;
     @Builder.Default

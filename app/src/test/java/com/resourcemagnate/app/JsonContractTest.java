@@ -45,16 +45,16 @@ class JsonContractTest {
             assertEquals(2, json.size());
             assertEquals(1500L, json.get("credits").asLong());
             assertEquals(12L, json.get("diamonds").asLong());
-            assertTrue(json.get("credits").isIntegralNumber());
+            assertTrue(json.get("credits").isNumber());
             assertTrue(json.get("diamonds").isIntegralNumber());
             assertFalse(json.has("resources"));
         }
         var auth = objectMapper.valueToTree(AuthResponse.builder()
-                .credits(1500L).diamonds(12L).offlineCredits(10L).offlineDiamonds(0L).build());
+                .credits(java.math.BigDecimal.valueOf(1500)).diamonds(12L).offlineCredits(10L).offlineDiamonds(0L).build());
         assertEquals(12L, auth.get("diamonds").asLong());
         assertFalse(auth.has("offlineRewards"));
         var progress = objectMapper.valueToTree(ProgressResponse.builder()
-                .credits(1500L).diamonds(12L).build());
+                .credits(java.math.BigDecimal.valueOf(1500)).diamonds(12L).build());
         assertEquals(12L, progress.get("diamonds").asLong());
         assertFalse(progress.has("resources"));
     }

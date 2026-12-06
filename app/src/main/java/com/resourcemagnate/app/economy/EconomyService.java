@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Service
 @RequiredArgsConstructor
@@ -40,25 +41,25 @@ public class EconomyService {
         if (amount < 0) {
             throw new IllegalArgumentException("Debit amount must not be negative");
         }
-        long current = requireValidCredits(progress);
-        if (current < amount) {
+        BigDecimal current = requireValidCredits(progress);
+        if (current.compareTo(BigDecimal.valueOf(amount)) < 0) {
             throw new BusinessException(
                     "INSUFFICIENT_FUNDS",
                     "Insufficient credits: required " + amount + ", available " + current
             );
         }
-        progress.setCredits(current - amount);
+        progress.setCredits(current.subtract(BigDecimal.valueOf(amount)));
     }
 
     public void creditCredits(PlayerProgress progress, long amount) {
-        if (amount < 0) {
+        creditCredits(progress, BigDecimal.valueOf(amount));
+    }
+
+    public void creditCredits(PlayerProgress progress, BigDecimal amount) {
+        if (amount == null || amount.signum() < 0) {
             throw new IllegalArgumentException("Credit amount must not be negative");
         }
-        try {
-            progress.setCredits(Math.addExact(requireValidCredits(progress), amount));
-        } catch (ArithmeticException ex) {
-            throw new IllegalStateException("Credits balance overflow", ex);
-        }
+        progress.setCredits(Credits.balance(requireValidCredits(progress).add(amount)));
     }
 
     public void creditDiamonds(PlayerProgress progress, long amount) {
@@ -94,11 +95,11 @@ public class EconomyService {
     public LedgerEntry recordCurrencyOperation(
             UUID userId,
             LedgerOperationType operationType,
-            long amount,
+            BigDecimal amount,
             ProductType productType,
             String productId,
             UUID purchaseId,
-            long balanceAfter,
+            BigDecimal balanceAfter,
             long diamondsBalanceAfter
     ) {
         LedgerEntry entry = new LedgerEntry();
@@ -118,7 +119,7 @@ public class EconomyService {
             UUID userId,
             LedgerOperationType operationType,
             long diamondAmount,
-            long creditBalanceAfter,
+            BigDecimal creditBalanceAfter,
             long diamondsBalanceAfter
     ) {
         LedgerEntry entry = new LedgerEntry();
@@ -134,6 +135,14 @@ public class EconomyService {
 
     public BalanceResponse toBalance(PlayerProgress progress) {
         return new BalanceResponse(requireValidCredits(progress), requireValidDiamonds(progress));
+    }
+
+    public LedgerEntry recordCurrencyOperation(
+            UUID userId, LedgerOperationType type, long amount, ProductType productType,
+            String productId, UUID purchaseId, BigDecimal balanceAfter, long diamondsAfter
+    ) {
+        return recordCurrencyOperation(userId, type, BigDecimal.valueOf(amount), productType,
+                productId, purchaseId, balanceAfter, diamondsAfter);
     }
 
     public LedgerEntry recordCityOperation(
@@ -157,12 +166,8 @@ public class EconomyService {
         return ledgerRepository.save(entry);
     }
 
-    private long requireValidCredits(PlayerProgress progress) {
-        Long credits = progress.getCredits();
-        if (credits == null || credits < 0) {
-            throw new IllegalStateException("Invalid credits balance");
-        }
-        return credits;
+    private BigDecimal requireValidCredits(PlayerProgress progress) {
+        return Credits.balance(progress.getCredits());
     }
 
     private long requireValidDiamonds(PlayerProgress progress) {

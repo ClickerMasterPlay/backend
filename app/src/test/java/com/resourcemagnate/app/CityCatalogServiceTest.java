@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.resourcemagnate.app.city.*;
 import com.resourcemagnate.app.common.exception.BusinessException;
 import com.resourcemagnate.app.economy.catalog.ProductCatalogService;
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
@@ -27,7 +27,7 @@ class CityCatalogServiceTest {
             assertEquals(codes[i], building.code());
             assertEquals(i + 1, building.order());
             assertEquals(i == 0 ? null : codes[i - 1], building.prerequisiteCode());
-            assertEquals(new BalanceResponse(credits[i], diamonds[i]), building.cost());
+            assertEquals(new WholeCurrencyAmounts(credits[i], diamonds[i]), building.cost());
             assertSame(building, catalog.get(codes[i]));
             assertSame(building, catalog.get(codes[i].code()));
         }
@@ -99,8 +99,8 @@ class CityCatalogServiceTest {
         assertThrows(IllegalArgumentException.class, () -> new CityBuildingEffect.ToolGrant("tool", Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> new CityBuildingEffect.ClickBonus(0));
         assertThrows(IllegalArgumentException.class, () -> new CityBuildingDefinition(
-                GRAY_HOUSE, 1, null, new BalanceResponse(-1, 0), new CityBuildingEffect.Completion()));
+                GRAY_HOUSE, 1, null, new WholeCurrencyAmounts(-1, 0), new CityBuildingEffect.Completion()));
         assertThrows(IllegalArgumentException.class, () -> new CityBuildingDefinition(
-                GRAY_HOUSE, 1, GRAY_HOUSE, new BalanceResponse(0, 0), new CityBuildingEffect.Completion()));
+                GRAY_HOUSE, 1, GRAY_HOUSE, new WholeCurrencyAmounts(0, 0), new CityBuildingEffect.Completion()));
     }
 }

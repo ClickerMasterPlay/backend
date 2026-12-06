@@ -1,7 +1,7 @@
 package com.resourcemagnate.app;
 
 import com.resourcemagnate.app.city.*;
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -20,8 +20,8 @@ class CityProductionCalculatorTest {
 
     @Test
     void housesPayAtExactWholeCreditBoundaries() {
-        assertEquals(new BalanceResponse(5, 0), at(GRAY_HOUSE, Duration.ofSeconds(1)).amount());
-        assertEquals(new BalanceResponse(10, 0), at(BLUE_HOUSE, Duration.ofSeconds(1)).amount());
+        assertEquals(new WholeCurrencyAmounts(5, 0), at(GRAY_HOUSE, Duration.ofSeconds(1)).amount());
+        assertEquals(new WholeCurrencyAmounts(10, 0), at(BLUE_HOUSE, Duration.ofSeconds(1)).amount());
         assertEquals(0, at(GRAY_HOUSE, Duration.ofMillis(199)).amount().credits());
         assertEquals(1, at(GRAY_HOUSE, Duration.ofMillis(200)).amount().credits());
         assertEquals(0, at(BLUE_HOUSE, Duration.ofMillis(99)).amount().credits());
@@ -30,8 +30,8 @@ class CityProductionCalculatorTest {
 
     @Test
     void diamondBuildingsUseElapsedTimeNotCalendarDates() {
-        assertEquals(new BalanceResponse(0, 0), at(TAVERN, Duration.ofDays(1).minusSeconds(1)).amount());
-        assertEquals(new BalanceResponse(0, 1), at(TAVERN, Duration.ofDays(1)).amount());
+        assertEquals(new WholeCurrencyAmounts(0, 0), at(TAVERN, Duration.ofDays(1).minusSeconds(1)).amount());
+        assertEquals(new WholeCurrencyAmounts(0, 1), at(TAVERN, Duration.ofDays(1)).amount());
         assertEquals(0, at(MILL, Duration.ofHours(12).minusNanos(1)).amount().diamonds());
         assertEquals(1, at(MILL, Duration.ofHours(12)).amount().diamonds());
         assertEquals(2, at(MILL, Duration.ofHours(24)).amount().diamonds());
@@ -69,7 +69,7 @@ class CityProductionCalculatorTest {
             var accrual = at(codes[i], Duration.ofHours(72));
             assertEquals(expected[i], accrual.amount().credits() + accrual.amount().diamonds());
             assertEquals(start.plus(Duration.ofHours(72)), accrual.collectedThrough());
-            assertEquals(new BalanceResponse(0, 0), CityProductionCalculator.calculate(
+            assertEquals(new WholeCurrencyAmounts(0, 0), CityProductionCalculator.calculate(
                     catalog.get(codes[i]).effect(), accrual.collectedThrough(),
                     start.plus(Duration.ofHours(72))).amount());
         }
@@ -79,7 +79,7 @@ class CityProductionCalculatorTest {
     void equalOrEarlierTimeDoesNotMoveCursorBackwards() {
         for (Instant now : new Instant[]{start, start.minusSeconds(1)}) {
             var result = CityProductionCalculator.calculate(catalog.get(TAVERN).effect(), start, now);
-            assertEquals(new BalanceResponse(0, 0), result.amount());
+            assertEquals(new WholeCurrencyAmounts(0, 0), result.amount());
             assertEquals(start, result.collectedThrough());
         }
     }

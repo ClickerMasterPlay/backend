@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Service
 @RequiredArgsConstructor
@@ -58,10 +59,10 @@ public class CityService {
             CityBuildingStatus status = building != null ? CityBuildingStatus.BUILT
                     : definition.code() == next ? CityBuildingStatus.AVAILABLE : CityBuildingStatus.LOCKED;
             BalanceResponse missing = building != null ? new BalanceResponse(0, 0)
-                    : new BalanceResponse(Math.max(0, definition.cost().credits() - balance.credits()),
+                    : new BalanceResponse(BigDecimal.valueOf(definition.cost().credits()).subtract(balance.credits()).max(BigDecimal.ZERO),
                     Math.max(0, definition.cost().diamonds() - balance.diamonds()));
             boolean canBuild = status == CityBuildingStatus.AVAILABLE
-                    && missing.credits() == 0 && missing.diamonds() == 0;
+                    && missing.credits().signum() == 0 && missing.diamonds() == 0;
             items.add(new CityBuildingResponse(definition.code(), definition.order(),
                     definition.prerequisiteCode(), status, definition.cost(), definition.effect(),
                     building == null ? null : building.getBuiltAt(),

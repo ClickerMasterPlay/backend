@@ -44,7 +44,7 @@ public class AuthService {
 
         PlayerProgress progress = PlayerProgress.builder()
                 .userId(userId)
-                .credits(0L)
+                .credits(java.math.BigDecimal.ZERO)
                 .clickPower(1.0)
                 .diamonds(0L)
                 .version(0L)

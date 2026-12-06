@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.math.BigDecimal;
+import com.resourcemagnate.app.economy.Credits;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,17 +66,15 @@ public class ChallengeService {
             UUID userId,
             int clicks,
             long blocksDestroyed,
-            long creditsEarned
+            BigDecimal creditsEarned
     ) {
-        if (clicks <= 0 || blocksDestroyed < 0 || creditsEarned < 0) {
+        if (clicks <= 0 || blocksDestroyed < 0 || creditsEarned == null || creditsEarned.signum() < 0) {
             throw new IllegalArgumentException("Invalid challenge click event");
         }
         ChallengeProgress progress = getOrCreateForUpdate(userId);
         progress.setTotalClicks(add(progress.getTotalClicks(), clicks, "clicks"));
         progress.setBlocksBroken(add(progress.getBlocksBroken(), blocksDestroyed, "blocks broken"));
-        progress.setCreditsEarned(add(
-                progress.getCreditsEarned(), creditsEarned, "credits earned"
-        ));
+        progress.setCreditsEarned(Credits.balance(progress.getCreditsEarned().add(creditsEarned)));
         challengeProgressRepository.save(progress);
         return progress.getBlocksBroken();
     }
@@ -84,6 +84,11 @@ public class ChallengeService {
         return challengeProgressRepository.findById(userId)
                 .map(ChallengeProgress::getBlocksBroken)
                 .orElse(0L);
+    }
+
+    @Transactional
+    public long recordClickBatch(UUID userId, int clicks, long destroyed, long credits) {
+        return recordClickBatch(userId, clicks, destroyed, BigDecimal.valueOf(credits));
     }
 
     /**
@@ -197,7 +202,7 @@ public class ChallengeService {
                 definition.goal(),
                 definition.reward(),
                 Math.min(value, definition.goal()),
-                value + EPSILON >= definition.goal()
+                ready(progress, definition, power)
         );
     }
 
@@ -217,6 +222,9 @@ public class ChallengeService {
             ChallengeDefinition definition,
             double power
     ) {
+        if (definition.kind() == ChallengeKind.EARN) {
+            return progress.getCreditsEarned().compareTo(BigDecimal.valueOf(definition.goal())) >= 0;
+        }
         return value(progress, definition.kind(), power) + EPSILON >= definition.goal();
     }
 
@@ -228,7 +236,7 @@ public class ChallengeService {
         return switch (kind) {
             case CLICKS -> progress.getTotalClicks();
             case BREAK -> progress.getBlocksBroken();
-            case EARN -> progress.getCreditsEarned();
+            case EARN -> progress.getCreditsEarned().doubleValue();
             case SPEND -> progress.getCreditsSpent();
             case LEVEL -> level(progress.getBlocksBroken());
             case BUY -> progress.getPurchasesCount();

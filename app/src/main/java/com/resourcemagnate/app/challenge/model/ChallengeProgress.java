@@ -12,6 +12,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "challenge_progress")
@@ -30,8 +31,11 @@ public class ChallengeProgress {
     @Column(name = "blocks_broken", nullable = false)
     private long blocksBroken;
 
-    @Column(name = "credits_earned", nullable = false)
-    private long creditsEarned;
+    @Column(name = "credits_earned", nullable = false, columnDefinition = "numeric")
+    private BigDecimal creditsEarned = BigDecimal.ZERO;
+
+    public void setCreditsEarned(BigDecimal value) { this.creditsEarned = value; }
+    public void setCreditsEarned(long value) { this.creditsEarned = BigDecimal.valueOf(value); }
 
     @Column(name = "credits_spent", nullable = false)
     private long creditsSpent;

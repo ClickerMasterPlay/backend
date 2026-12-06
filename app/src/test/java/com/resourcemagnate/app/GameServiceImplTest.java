@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -157,10 +158,10 @@ class GameServiceImplTest {
         // Mock economyService to add credits
         doAnswer(invocation -> {
             PlayerProgress target = invocation.getArgument(0);
-            long amount = invocation.getArgument(1);
-            target.setCredits(target.getCredits() + amount);
+            java.math.BigDecimal amount = invocation.getArgument(1);
+            target.setCredits(target.getCredits().add(amount));
             return null;
-        }).when(economyService).creditCredits(any(PlayerProgress.class), anyLong());
+        }).when(economyService).creditCredits(any(PlayerProgress.class), any(java.math.BigDecimal.class));
 
         ClickBatchResponse response =
                 gameService.processClickBatch(userId, request);
@@ -173,7 +174,7 @@ class GameServiceImplTest {
 
         verify(currentBlockRepository).save(currentBlock);
         verify(batchRepository).save(any(ProcessedClickBatch.class));
-        verify(challengeService).recordClickBatch(userId, 5, 0L, 5L);
+        verify(challengeService).recordClickBatch(userId, 5, 0L, java.math.BigDecimal.valueOf(5));
 
         verify(progressRepository).save(progress);
         verify(currentBlockRepository, never()).delete(any(CurrentBlock.class));
@@ -226,7 +227,7 @@ class GameServiceImplTest {
         var response = gameService.processClickBatch(userId, request);
         assertEquals(6L, response.rewards().credits());
         assertEquals(5, response.block().currentHp());
-        verify(challengeService).recordClickBatch(userId, 5, 1L, 6L);
+        verify(challengeService).recordClickBatch(userId, 5, 1L, java.math.BigDecimal.valueOf(6));
     }
 
     @Test
@@ -291,10 +292,10 @@ class GameServiceImplTest {
                 .thenReturn(Optional.of(blockType));
         doAnswer(invocation -> {
             PlayerProgress target = invocation.getArgument(0);
-            long amount = invocation.getArgument(1);
-            target.setCredits(target.getCredits() + amount);
+            java.math.BigDecimal amount = invocation.getArgument(1);
+            target.setCredits(target.getCredits().add(amount));
             return null;
-        }).when(economyService).creditCredits(any(PlayerProgress.class), anyLong());
+        }).when(economyService).creditCredits(any(PlayerProgress.class), any(java.math.BigDecimal.class));
         doAnswer(invocation -> {
             PlayerProgress target = invocation.getArgument(0);
             long amount = invocation.getArgument(1);
@@ -315,22 +316,22 @@ class GameServiceImplTest {
         assertEquals(110L, response.balance().credits());
         assertEquals(2L, response.balance().diamonds());
         verify(progressRepository).save(progress);
-        verify(challengeService).recordClickBatch(userId, 10, 1L, 10L);
+        verify(challengeService).recordClickBatch(userId, 10, 1L, java.math.BigDecimal.TEN);
         verify(economyService).recordCurrencyOperation(
                 userId,
                 LedgerOperationType.CLICK_REWARD,
-                10L,
+                java.math.BigDecimal.TEN,
                 null,
                 "stone",
                 null,
-                110L, 0L
+                java.math.BigDecimal.valueOf(110), 0L
         );
         // Resource drop must be ledgered too, with amount = credits delta (0).
         verify(economyService).recordDiamondOperation(
                 userId,
                 LedgerOperationType.CLICK_REWARD,
                 2L,
-                110L, 2L
+                java.math.BigDecimal.valueOf(110), 2L
         );
     }
 
@@ -380,9 +381,9 @@ class GameServiceImplTest {
         // Mock economyService to actually add credits - use lenient to allow override in tests
         lenient().doAnswer(invocation -> {
             PlayerProgress target = invocation.getArgument(0);
-            long amount = invocation.getArgument(1);
-            target.setCredits(target.getCredits() + amount);
+            java.math.BigDecimal amount = invocation.getArgument(1);
+            target.setCredits(target.getCredits().add(amount));
             return null;
-        }).when(economyService).creditCredits(any(PlayerProgress.class), anyLong());
+        }).when(economyService).creditCredits(any(PlayerProgress.class), any(java.math.BigDecimal.class));
     }
 }

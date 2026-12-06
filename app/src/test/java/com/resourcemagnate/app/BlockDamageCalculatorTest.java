@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 
 class BlockDamageCalculatorTest {
     private Map<String, BlockType> types() {
@@ -37,6 +38,33 @@ class BlockDamageCalculatorTest {
         block.setMaxHp(type.getMaxHp());
         block.setCurrentHp(hp);
         return block;
+    }
+
+    @Test
+    void rawCreditBudgetUsesEachTouchedBlocksRateWithoutPayingForCeilOnlyDamage() {
+        var types = types();
+        types.get("iron").setRewardCredits(50L);
+        var result = BlockDamageCalculator.calculate(block(types.get("stone"), 1), 4, 3,
+                new java.math.BigDecimal("2.5"), types::get);
+        assertEquals("4", result.credits()); // stone: 1*1, iron: 1.5*2
+        assertEquals("1", result.rewards().getFirst().credits());
+        assertEquals("3", result.rewards().getLast().credits());
+        assertEquals("iron", result.type().getCode());
+        assertEquals(23, result.currentHp());
+        assertEquals(1, result.destroyed());
+    }
+
+    @Test
+    void fractionalBudgetStillCrossesAllTiersInBulkAndKeepsDiamondDrops() {
+        var types = types();
+        var result = BlockDamageCalculator.calculate(block(types.get("stone"), 10), 0, 5001,
+                new java.math.BigDecimal("5000.25"), types::get);
+        assertEquals("5000.25", result.credits());
+        assertEquals(20, result.diamonds());
+        assertEquals(57, result.destroyed());
+        assertEquals("netherite", result.type().getCode());
+        assertEquals(49, result.currentHp());
+        assertTrue(result.rewards().size() <= 7);
     }
 
     @Test
@@ -91,11 +119,11 @@ class BlockDamageCalculatorTest {
     }
 
     @Test
-    void proportionalRewardsAreRoundedPerDamagedBlockWithoutRepeatedMultipliers() {
+    void proportionalRewardsKeepFractionsAcrossDamagedBlocks() {
         var types = types();
         types.get("stone").setRewardCredits(3L);
         var result = BlockDamageCalculator.calculate(block(types.get("stone"), 4), 0, 9, types::get);
-        assertEquals(4L, result.credits()); // ceil(4*3/10) + ceil(5*3/10)
+        assertEquals("2.7", result.credits()); // 4*3/10 + 5*3/10, without ceil
         assertEquals(5, result.currentHp());
         assertEquals(0L, result.diamonds());
     }
@@ -134,11 +162,11 @@ class BlockDamageCalculatorTest {
     }
 
     @Test
-    void overflowAndInvalidConfigurationFailInsteadOfSilentlyDroppingDamage() {
+    void largeCreditRewardsAreExactAndInvalidConfigurationStillFails() {
         var types = types();
         types.get("stone").setRewardCredits(Long.MAX_VALUE);
-        assertThrows(ArithmeticException.class, () -> BlockDamageCalculator.calculate(
-                block(types.get("stone"), 10), 0, 20, types::get));
+        assertEquals(java.math.BigDecimal.valueOf(Long.MAX_VALUE).multiply(java.math.BigDecimal.valueOf(2)),
+                BlockDamageCalculator.calculate(block(types.get("stone"), 10), 0, 20, types::get).credits());
         types.get("iron").setMaxHp(0);
         assertThrows(IllegalStateException.class, () -> BlockDamageCalculator.calculate(
                 block(types.get("stone"), 10), 4, 10, types::get));
@@ -162,11 +190,13 @@ class BlockDamageCalculatorTest {
             long damage = 1 + random.nextInt(20_000);
             var actual = BlockDamageCalculator.calculate(block(initial, hp), before, damage, types::get);
             BlockType type = initial;
-            long credits = 0, destroyed = 0, remaining = damage;
+            java.math.BigDecimal credits = java.math.BigDecimal.ZERO;
+            long destroyed = 0, remaining = damage;
             long diamonds = 0;
             while (remaining > 0) {
                 long used = Math.min(remaining, hp);
-                credits += (used * type.getRewardCredits() + type.getMaxHp() - 1) / type.getMaxHp();
+                credits = credits.add(java.math.BigDecimal.valueOf(used).multiply(java.math.BigDecimal.valueOf(
+                        type.getRewardCredits())).divide(java.math.BigDecimal.valueOf(type.getMaxHp())));
                 hp -= (int) used;
                 remaining -= used;
                 if (hp == 0) {

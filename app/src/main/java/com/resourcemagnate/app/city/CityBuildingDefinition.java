@@ -1,6 +1,6 @@
 package com.resourcemagnate.app.city;
 
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 
 import java.util.Objects;
 
@@ -8,7 +8,7 @@ public record CityBuildingDefinition(
         CityBuildingCode code,
         int order,
         CityBuildingCode prerequisiteCode,
-        BalanceResponse cost,
+        WholeCurrencyAmounts cost,
         CityBuildingEffect effect
 ) {
     public CityBuildingDefinition {

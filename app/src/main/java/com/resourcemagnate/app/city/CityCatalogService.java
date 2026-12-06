@@ -1,7 +1,7 @@
 package com.resourcemagnate.app.city;
 
 import com.resourcemagnate.app.common.exception.BusinessException;
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -47,6 +47,6 @@ public class CityCatalogService {
             CityBuildingCode code, int order, CityBuildingCode prerequisite,
             long credits, long diamonds, CityBuildingEffect effect
     ) {
-        return new CityBuildingDefinition(code, order, prerequisite, new BalanceResponse(credits, diamonds), effect);
+        return new CityBuildingDefinition(code, order, prerequisite, new WholeCurrencyAmounts(credits, diamonds), effect);
     }
 }

@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -98,10 +99,10 @@ class GameServiceOverkillTest {
         when(mapper.valueToTree(any(ClickBatchResponse.class)))
                 .thenReturn(new ObjectMapper().createObjectNode());
         doAnswer(invocation -> {
-            long amount = invocation.getArgument(1);
-            progress.setCredits(Math.addExact(progress.getCredits(), amount));
+            java.math.BigDecimal amount = invocation.getArgument(1);
+            progress.setCredits(progress.getCredits().add(amount));
             return null;
-        }).when(economy).creditCredits(eq(progress), anyLong());
+        }).when(economy).creditCredits(eq(progress), any(java.math.BigDecimal.class));
         if (Math.ceil(clicks * progress.getClickPower()) >= block.getCurrentHp()) {
             when(blockTypes.findById(anyString())).thenAnswer(invocation -> {
                 if ("stone".equals(invocation.getArgument(0))) return Optional.of(stone);
@@ -123,9 +124,9 @@ class GameServiceOverkillTest {
         assertTrue(response.destroyed());
         assertEquals(10L, response.rewards().credits());
         assertEquals(110L, response.balance().credits());
-        verify(challenges).recordClickBatch(userId, 10, 1L, 10L);
+        verify(challenges).recordClickBatch(userId, 10, 1L, java.math.BigDecimal.TEN);
         verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
-                eq(10L), isNull(), eq("stone"), isNull(), eq(110L), eq(0L));
+                eq(java.math.BigDecimal.TEN), isNull(), eq("stone"), isNull(), eq(java.math.BigDecimal.valueOf(110)), eq(0L));
     }
 
     @Test
@@ -136,7 +137,7 @@ class GameServiceOverkillTest {
         assertEquals(150L, response.balance().credits());
         assertEquals("iron", response.block().type());
         assertEquals(25, response.block().currentHp());
-        verify(challenges).recordClickBatch(userId, 50, 5L, 50L);
+        verify(challenges).recordClickBatch(userId, 50, 5L, java.math.BigDecimal.valueOf(50));
     }
 
     @Test
@@ -149,7 +150,7 @@ class GameServiceOverkillTest {
         assertEquals("iron", response.block().type());
         assertEquals(17, response.block().currentHp());
         verify(economy).recordCurrencyOperation(eq(userId), eq(LedgerOperationType.CLICK_REWARD),
-                eq(2L), isNull(), eq("stone"), isNull(), eq(102L), eq(0L));
+                eq(java.math.BigDecimal.valueOf(2)), isNull(), eq("stone"), isNull(), eq(java.math.BigDecimal.valueOf(102)), eq(0L));
     }
 
     @Test
@@ -159,7 +160,7 @@ class GameServiceOverkillTest {
         assertEquals(5, response.block().currentHp());
         assertEquals(5L, response.rewards().credits());
         assertEquals(105L, response.balance().credits());
-        verify(challenges).recordClickBatch(userId, 5, 0L, 5L);
+        verify(challenges).recordClickBatch(userId, 5, 0L, java.math.BigDecimal.valueOf(5));
         verify(blocks, never()).delete(any());
     }
 

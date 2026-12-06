@@ -34,6 +34,7 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -128,7 +129,7 @@ class CityCommandsIntegrationTest {
         assertEquals(0, count("city_build_requests"));
         UUID key = UUID.randomUUID();
         var first = commands.build(userId, "gray_house", key);
-        assertEquals(new BalanceResponse(1_500_000, 0), first.spent());
+        assertEquals(new com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts(1_500_000, 0), first.spent());
         assertEquals(new BalanceResponse(298_500_000, 100), first.balance());
         assertNull(first.grantedToolCode());
         assertEquals(1, first.city().builtCount());
@@ -192,7 +193,7 @@ class CityCommandsIntegrationTest {
         assertEquals(result, game.processClickBatch(userId, request));
         var player = players.findByUserId(userId).orElseThrow();
         assertEquals(100.0, player.getClickPower(), "chapel must not modify base power");
-        assertEquals(player.getCredits() + player.getDiamonds() * 100 + 1000 + 10,
+        assertEquals(player.getCredits().longValueExact() + player.getDiamonds() * 100 + 1000 + 10,
                 score.calculate(player, player.getEquippedToolCode()).score(), "no extra city score weight");
         assertEquals(0, challenges.getChallenges(userId).stats().buys());
         assertEquals(0, challenges.getChallenges(userId).stats().spent());
@@ -381,7 +382,7 @@ class CityCommandsIntegrationTest {
         assertEquals(java.util.Set.of("ok", "IDEMPOTENCY_KEY_REUSED"),
                 new java.util.HashSet<>(parallel(ours, theirs)));
         assertEquals(1, buildings.findAllByUserId(userId).size() + buildings.findAllByUserId(other).size());
-        assertEquals(598_500_000L, economy.getBalance(userId).credits() + economy.getBalance(other).credits());
+        assertEquals(598_500_000L, economy.getBalance(userId).credits().add(economy.getBalance(other).credits()));
     }
 
     private String buildResult(UUID id, UUID key) {

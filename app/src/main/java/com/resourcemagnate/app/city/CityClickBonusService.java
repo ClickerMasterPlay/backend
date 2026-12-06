@@ -29,6 +29,10 @@ public class CityClickBonusService {
     }
 
     public long damage(UUID userId, int clicks, double base, double tool) {
+        return budget(userId, clicks, base, tool).damage();
+    }
+
+    public DamageBudget budget(UUID userId, int clicks, double base, double tool) {
         validate(base, tool);
         if (clicks <= 0) throw new IllegalArgumentException("Clicks must be positive");
         int bonus = bonusPercent(userId);
@@ -38,16 +42,20 @@ public class CityClickBonusService {
             if (!Double.isFinite(raw) || raw <= 0 || raw >= 0x1.0p63) {
                 throw new IllegalStateException("Calculated damage is invalid");
             }
-            return (long) Math.ceil(raw);
+            BigDecimal creditDamage = BigDecimal.valueOf(clicks).multiply(BigDecimal.valueOf(base))
+                    .multiply(BigDecimal.valueOf(tool));
+            return new DamageBudget((long) Math.ceil(raw), creditDamage);
         }
         try {
             // Decimal 1.10 avoids e.g. 100 * 1.1 == 110.00000000000001 -> 111.
-            return boosted(base, tool, bonus).multiply(BigDecimal.valueOf(clicks))
-                    .setScale(0, RoundingMode.CEILING).longValueExact();
+            BigDecimal creditDamage = boosted(base, tool, bonus).multiply(BigDecimal.valueOf(clicks));
+            return new DamageBudget(creditDamage.setScale(0, RoundingMode.CEILING).longValueExact(), creditDamage);
         } catch (ArithmeticException ex) {
             throw new IllegalStateException("Calculated damage is invalid", ex);
         }
     }
+
+    public record DamageBudget(long damage, BigDecimal creditDamage) {}
 
     private static BigDecimal boosted(double base, double tool, int bonus) {
         return BigDecimal.valueOf(base).multiply(BigDecimal.valueOf(tool))

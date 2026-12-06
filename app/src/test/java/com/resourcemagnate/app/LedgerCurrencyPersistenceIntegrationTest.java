@@ -12,7 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -33,11 +34,11 @@ class LedgerCurrencyPersistenceIntegrationTest {
         UUID userId = authService.createGuest().getUserId();
 
         economyService.recordDiamondOperation(
-                userId, LedgerOperationType.OFFLINE_REWARD, 240L, 500L, 240L
+                userId, LedgerOperationType.OFFLINE_REWARD, 240L, java.math.BigDecimal.valueOf(500), 240L
         );
         economyService.recordCurrencyOperation(
                 userId, LedgerOperationType.CLICK_REWARD, 100L,
-                null, "stone", null, 600L, 240L
+                null, "stone", null, java.math.BigDecimal.valueOf(600), 240L
         );
 
         LedgerEntry resourceRow = ledgerRepository.findAll().stream()
@@ -46,9 +47,9 @@ class LedgerCurrencyPersistenceIntegrationTest {
         assertEquals(0L, resourceRow.getAmount());
         assertEquals(240L, resourceRow.getDiamondAmount());
 
-        long creditDelta = ledgerRepository.findAll().stream()
+        java.math.BigDecimal creditDelta = ledgerRepository.findAll().stream()
                 .filter(e -> userId.equals(e.getUserId()))
-                .mapToLong(LedgerEntry::getAmount).sum();
+                .map(LedgerEntry::getAmount).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
         assertEquals(100L, creditDelta);
     }
 

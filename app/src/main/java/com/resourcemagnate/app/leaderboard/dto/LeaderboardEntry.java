@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Data
 @Builder
@@ -16,7 +17,7 @@ public class LeaderboardEntry {
     private UUID userId;
     private String displayName;
     private Long score;
-    private Long credits;
+    private BigDecimal credits;
     private Long diamonds;
     private Double clickPower;
 }

@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 
 /** Real PostgreSQL commits/rollbacks, ledger invariants, Redis limit and response replay. */
 @SpringBootTest

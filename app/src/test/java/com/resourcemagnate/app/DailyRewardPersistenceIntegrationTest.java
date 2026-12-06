@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 
 @SpringBootTest
 class DailyRewardPersistenceIntegrationTest {
@@ -69,7 +70,7 @@ class DailyRewardPersistenceIntegrationTest {
         assertEquals(first, replay);
         assertEquals(2, first.nextCycleDay());
         assertFalse(status.available());
-        assertEquals(new com.resourcemagnate.app.economy.dto.BalanceResponse(0, 1), status.reward());
+        assertEquals(new com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts(0, 1), status.reward());
         var storedReward = claims.findByIdempotencyKey(key).orElseThrow().getRewardJson();
         assertEquals(10L, storedReward.get("credits").asLong());
         assertFalse(storedReward.has("stone"));

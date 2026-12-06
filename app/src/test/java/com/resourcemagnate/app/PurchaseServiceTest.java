@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.time.Clock;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -99,8 +100,8 @@ class PurchaseServiceTest {
         verify(purchaseRepository).saveAndFlush(any(Purchase.class));
         verify(ledgerRepository).save(argThat(entry ->
                 entry.getOperationType() == LedgerOperationType.PURCHASE
-                        && entry.getAmount() == -100L
-                        && entry.getBalanceAfter() == 400L
+                        && entry.getAmount().compareTo(java.math.BigDecimal.valueOf(-100)) == 0
+                        && entry.getBalanceAfter().compareTo(java.math.BigDecimal.valueOf(400)) == 0
         ));
         verify(challengeService).recordPurchase(userId, 100L);
     }
@@ -236,7 +237,7 @@ class PurchaseServiceTest {
                         && item.getToolCode().equals("wooden_pickaxe")
         ));
         verify(ledgerRepository).save(argThat(entry ->
-                entry.getAmount() == -250L
+                entry.getAmount().compareTo(java.math.BigDecimal.valueOf(-250)) == 0
                         && entry.getProductType() == ProductType.TOOL
         ));
     }
@@ -261,7 +262,7 @@ class PurchaseServiceTest {
                         && item.getInstalledAt() == null
         ));
         verify(ledgerRepository).save(argThat(entry ->
-                entry.getAmount() == -1500L
+                entry.getAmount().compareTo(java.math.BigDecimal.valueOf(-1500)) == 0
                         && entry.getProductType() == ProductType.MACHINE
         ));
     }

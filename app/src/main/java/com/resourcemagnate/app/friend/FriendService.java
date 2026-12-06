@@ -240,7 +240,7 @@ public class FriendService {
     }
 
     private FriendResponse toFriendResponse(Friend friend, User otherUser, UUID currentUserId) {
-        Long score = null;
+        java.math.BigDecimal score = null;
         Integer rank = null;
 
         // Compute the "other user" ID properly:

@@ -34,7 +34,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -158,7 +159,7 @@ class ChallengeServiceTest {
                 .thenReturn(List.of());
         doAnswer(invocation -> {
             PlayerProgress progress = invocation.getArgument(0);
-            progress.setCredits(progress.getCredits() + invocation.<Long>getArgument(1));
+            progress.setCredits(progress.getCredits().add(java.math.BigDecimal.valueOf(invocation.<Long>getArgument(1))));
             return null;
         }).when(economyService).creditCredits(any(PlayerProgress.class), any(Long.class));
         when(economyService.toBalance(playerProgress))
@@ -180,7 +181,7 @@ class ChallengeServiceTest {
                 null,
                 "challenge-0",
                 null,
-                12L, 0L
+                java.math.BigDecimal.valueOf(12), 0L
         );
     }
 

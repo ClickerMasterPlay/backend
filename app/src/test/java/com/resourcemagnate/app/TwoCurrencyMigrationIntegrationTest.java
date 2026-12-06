@@ -17,6 +17,7 @@ import java.sql.Connection;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 
 /** Migrates real V17 fixtures in isolated schemas; never resets the developer database. */
 @SpringBootTest

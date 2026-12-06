@@ -6,6 +6,7 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "leaderboard_snapshots")
@@ -29,8 +30,8 @@ public class LeaderboardSnapshot {
     @Column(name = "rank", nullable = false)
     private Integer rank;
 
-    @Column(name = "credits", nullable = false)
-    private Long credits;
+    @Column(name = "credits", nullable = false, columnDefinition = "numeric")
+    private BigDecimal credits;
 
     @Column(name = "diamonds", nullable = false)
     private Long diamonds;

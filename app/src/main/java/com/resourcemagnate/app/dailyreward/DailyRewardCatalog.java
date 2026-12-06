@@ -3,23 +3,23 @@ package com.resourcemagnate.app.dailyreward;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 
 @Component
 public class DailyRewardCatalog {
 
-    private static final Map<Integer, BalanceResponse> REWARDS = Map.of(
-            1, new BalanceResponse(10, 0),
-            2, new BalanceResponse(0, 1),
-            3, new BalanceResponse(15, 1),
-            4, new BalanceResponse(20, 0),
-            5, new BalanceResponse(0, 2),
-            6, new BalanceResponse(25, 2),
-            7, new BalanceResponse(50, 5)
+    private static final Map<Integer, WholeCurrencyAmounts> REWARDS = Map.of(
+            1, new WholeCurrencyAmounts(10, 0),
+            2, new WholeCurrencyAmounts(0, 1),
+            3, new WholeCurrencyAmounts(15, 1),
+            4, new WholeCurrencyAmounts(20, 0),
+            5, new WholeCurrencyAmounts(0, 2),
+            6, new WholeCurrencyAmounts(25, 2),
+            7, new WholeCurrencyAmounts(50, 5)
     );
 
-    public BalanceResponse rewardFor(int cycleDay) {
-        BalanceResponse reward = REWARDS.get(cycleDay);
+    public WholeCurrencyAmounts rewardFor(int cycleDay) {
+        WholeCurrencyAmounts reward = REWARDS.get(cycleDay);
         if (reward == null) {
             throw new IllegalStateException("Invalid daily reward cycle day: " + cycleDay);
         }

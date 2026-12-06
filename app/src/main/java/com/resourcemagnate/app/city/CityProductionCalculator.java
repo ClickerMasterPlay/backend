@@ -1,6 +1,6 @@
 package com.resourcemagnate.app.city;
 
-import com.resourcemagnate.app.economy.dto.BalanceResponse;
+import com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -29,13 +29,13 @@ public final class CityProductionCalculator {
             throw new IllegalArgumentException("Building does not produce income");
         }
         if (!now.isAfter(lastCollectedAt)) {
-            return new Accrual(new BalanceResponse(0, 0), lastCollectedAt);
+            return new Accrual(new WholeCurrencyAmounts(0, 0), lastCollectedAt);
         }
         Instant windowStart = now.minus(MAX_OFFLINE_WINDOW);
         Instant start = lastCollectedAt.isBefore(windowStart) ? windowStart : lastCollectedAt;
         long amount = Duration.between(start, now).toNanos() / interval;
         Instant through = start.plusNanos(Math.multiplyExact(amount, interval));
-        return new Accrual(new BalanceResponse(credits ? amount : 0, credits ? 0 : amount), through);
+        return new Accrual(new WholeCurrencyAmounts(credits ? amount : 0, credits ? 0 : amount), through);
     }
 
     private static long exactInterval(long windowNanos, long rate) {
@@ -45,5 +45,5 @@ public final class CityProductionCalculator {
         return windowNanos / rate;
     }
 
-    public record Accrual(BalanceResponse amount, Instant collectedThrough) {}
+    public record Accrual(WholeCurrencyAmounts amount, Instant collectedThrough) {}
 }

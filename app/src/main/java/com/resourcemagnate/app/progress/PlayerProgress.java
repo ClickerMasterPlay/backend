@@ -6,6 +6,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "player_progress")
@@ -20,9 +21,12 @@ public class PlayerProgress {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
-    @Column(name = "credits", nullable = false)
+    @Column(name = "credits", nullable = false, columnDefinition = "numeric")
     @Builder.Default
-    private Long credits = 0L;
+    private BigDecimal credits = BigDecimal.ZERO;
+
+    public void setCredits(BigDecimal credits) { this.credits = credits; }
+    public void setCredits(long credits) { this.credits = BigDecimal.valueOf(credits); }
 
     @Column(name = "click_power", nullable = false)
     @Builder.Default

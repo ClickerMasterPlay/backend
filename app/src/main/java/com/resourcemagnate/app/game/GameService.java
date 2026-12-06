@@ -137,12 +137,12 @@ public class GameService {
             );
         }
 
-        long damage = cityClickBonusService.damage(userId, request.clicks(), clickPower, toolMultiplier);
+        var budget = cityClickBonusService.budget(userId, request.clicks(), clickPower, toolMultiplier);
 
         BlockDamageCalculator.Result result = BlockDamageCalculator.calculate(
-                currentBlock, brokenBefore, damage, this::getBlockType);
+                currentBlock, brokenBefore, budget.damage(), budget.creditDamage(), this::getBlockType);
         for (BlockDamageCalculator.Reward reward : result.rewards()) {
-            if (reward.credits() > 0) {
+            if (reward.credits().signum() > 0) {
                 economyService.creditCredits(progress, reward.credits());
                 economyService.recordCurrencyOperation(
                         userId, LedgerOperationType.CLICK_REWARD, reward.credits(),

@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Data
 @Builder
@@ -18,7 +19,7 @@ public class ProgressResponse {
     @JsonProperty("isGuest")
     private boolean isGuest;
     private String displayName;
-    private Long credits;
+    private BigDecimal credits;
     private Double clickPower;
     private Long diamonds;
     private String equippedToolCode;

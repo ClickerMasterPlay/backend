@@ -3,7 +3,8 @@ package com.resourcemagnate.app.game;
 import com.resourcemagnate.app.game.model.BlockType;
 import com.resourcemagnate.app.game.model.CurrentBlock;
 
-import java.math.BigInteger;
+import java.math.BigDecimal;
+import com.resourcemagnate.app.economy.Credits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -16,25 +17,31 @@ import java.util.function.Function;
 public final class BlockDamageCalculator {
     private BlockDamageCalculator() {}
 
-    public record Reward(String blockCode, long credits, long diamonds) {}
+    public record Reward(String blockCode, BigDecimal credits, long diamonds) {}
 
     public record Result(BlockType type, int currentHp, int maxHp, long destroyed,
-                         long credits, long diamonds, List<Reward> rewards) {}
+                          BigDecimal credits, long diamonds, List<Reward> rewards) {}
 
     public static Result calculate(CurrentBlock current, long brokenBefore, long damage,
                                    Function<String, BlockType> types) {
+        return calculate(current, brokenBefore, damage, BigDecimal.valueOf(damage), types);
+    }
+
+    public static Result calculate(CurrentBlock current, long brokenBefore, long damage,
+                                   BigDecimal creditDamage, Function<String, BlockType> types) {
         if (damage <= 0 || brokenBefore < 0 || current.getCurrentHp() == null
                 || current.getMaxHp() == null || current.getCurrentHp() <= 0
-                || current.getCurrentHp() > current.getMaxHp()) {
+                || current.getCurrentHp() > current.getMaxHp() || creditDamage == null
+                || creditDamage.signum() <= 0) {
             throw new IllegalStateException("Invalid block damage state");
         }
         BlockType type = current.getBlockType();
         validate(type);
-        Rewards rewards = new Rewards();
+        Rewards rewards = new Rewards(damage, creditDamage);
         int hp = current.getCurrentHp();
         long used = Math.min(damage, hp);
         long destroyed = used == hp ? 1 : 0;
-        rewards.add(type, creditForDamage(type, used), destroyed);
+        rewards.add(type, used, destroyed);
         damage -= used;
         hp -= (int) used;
         if (destroyed == 0) {
@@ -47,13 +54,13 @@ public final class BlockDamageCalculator {
         while (damage > 0) {
             long wholeBlocks = damage / hp;
             if (wholeBlocks == 0) {
-                rewards.add(type, creditForDamage(type, damage), 0);
+                rewards.add(type, damage, 0);
                 hp -= (int) damage;
                 break;
             }
             long brokenSoFar = Math.addExact(brokenBefore, destroyed);
             long count = Math.min(wholeBlocks, BlockProgression.blocksUntilNextType(brokenSoFar));
-            rewards.add(type, Math.multiplyExact(count, rewardCredits(type)), count);
+            rewards.add(type, Math.multiplyExact(count, (long) hp), count);
             damage -= Math.multiplyExact(count, (long) hp);
             destroyed = Math.addExact(destroyed, count);
             type = nextType(types, brokenBefore, destroyed);
@@ -80,30 +87,43 @@ public final class BlockDamageCalculator {
         }
     }
 
-    private static long creditForDamage(BlockType type, long damage) {
-        // Exact ceil(damage * reward / maxHp), without floating-point rounding
-        // or overflowing an intermediate multiplication.
-        BigInteger hp = BigInteger.valueOf(type.getMaxHp());
-        return BigInteger.valueOf(damage).multiply(BigInteger.valueOf(rewardCredits(type)))
-                .add(hp.subtract(BigInteger.ONE)).divide(hp).longValueExact();
+    private static BigDecimal creditForDamage(BlockType type, BigDecimal damage) {
+        // All configured HP denominators have finite decimal ratios. Never ceil
+        // or silently round a reward; an invalid non-terminating configuration fails.
+        return damage.multiply(BigDecimal.valueOf(rewardCredits(type)))
+                .divide(BigDecimal.valueOf(type.getMaxHp()));
     }
 
     private static final class Rewards {
-        private long credits;
+        private BigDecimal credits = BigDecimal.ZERO;
+        private BigDecimal remainingCreditDamage;
+        private long remainingDamage;
         private long diamonds;
         private final List<Reward> entries = new ArrayList<>();
 
-        void add(BlockType type, long creditAmount, long destroyed) {
+        Rewards(long damage, BigDecimal creditDamage) {
+            remainingDamage = damage;
+            remainingCreditDamage = creditDamage;
+        }
+
+        void add(BlockType type, long usedDamage, long destroyed) {
+            // Spend raw damage in block order. The final ceil-only HP damage
+            // earns no credits, including when it destroys the last touched block.
+            BigDecimal creditedDamage = usedDamage == remainingDamage ? remainingCreditDamage
+                    : remainingCreditDamage.min(BigDecimal.valueOf(usedDamage));
+            remainingCreditDamage = remainingCreditDamage.subtract(creditedDamage);
+            remainingDamage -= usedDamage;
+            BigDecimal creditAmount = creditForDamage(type, creditedDamage);
             long amount = Math.multiplyExact(destroyed, type.getRewardDiamonds());
-            credits = Math.addExact(credits, creditAmount);
+            credits = credits.add(creditAmount);
             diamonds = Math.addExact(diamonds, amount);
-            if (creditAmount > 0 || amount > 0) {
-                entries.add(new Reward(type.getCode(), creditAmount, amount));
+            if (creditAmount.signum() > 0 || amount > 0) {
+                entries.add(new Reward(type.getCode(), Credits.normalize(creditAmount), amount));
             }
         }
 
         Result result(BlockType type, int hp, int maxHp, long destroyed) {
-            return new Result(type, hp, maxHp, destroyed, credits,
+            return new Result(type, hp, maxHp, destroyed, Credits.normalize(credits),
                     diamonds, List.copyOf(entries));
         }
     }

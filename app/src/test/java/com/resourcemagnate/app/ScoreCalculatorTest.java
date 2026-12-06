@@ -10,7 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.mockito.Mockito.*;
 
 class ScoreCalculatorTest {
@@ -39,7 +40,7 @@ class ScoreCalculatorTest {
                                      long diamonds) {
         return PlayerProgress.builder()
                 .userId(java.util.UUID.randomUUID())
-                .credits(credits)
+                .credits(java.math.BigDecimal.valueOf(credits))
                 .clickPower(clickPower)
                 .diamonds(diamonds)
                 .version(0L)

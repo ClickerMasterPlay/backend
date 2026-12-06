@@ -6,6 +6,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "current_leaderboard")
@@ -26,8 +27,8 @@ public class CurrentLeaderboard {
     @Column(name = "rank")
     private Integer rank;
 
-    @Column(name = "credits", nullable = false)
-    private Long credits;
+    @Column(name = "credits", nullable = false, columnDefinition = "numeric")
+    private BigDecimal credits;
 
     @Column(name = "diamonds", nullable = false)
     private Long diamonds;

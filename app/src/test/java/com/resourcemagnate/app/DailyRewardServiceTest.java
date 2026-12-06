@@ -29,7 +29,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -94,7 +95,7 @@ class DailyRewardServiceTest {
 
         assertTrue(response.available());
         assertEquals(1, response.cycleDay());
-        assertEquals(new BalanceResponse(10, 0), response.reward());
+        assertEquals(new com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts(10, 0), response.reward());
         assertEquals(TODAY, response.serverDate());
     }
 
@@ -110,7 +111,7 @@ class DailyRewardServiceTest {
 
         assertFalse(response.available());
         assertEquals(4, response.cycleDay());
-        assertEquals(new BalanceResponse(20, 0), response.reward());
+        assertEquals(new com.resourcemagnate.app.economy.dto.WholeCurrencyAmounts(20, 0), response.reward());
     }
 
     @Test
@@ -131,9 +132,9 @@ class DailyRewardServiceTest {
         assertEquals(1L, dailyProgress.getTotalClaims());
         verify(claimRepository).saveAndFlush(any(DailyRewardClaim.class));
         verify(economyService).recordCurrencyOperation(
-                userId, LedgerOperationType.DAILY_REWARD, 15L, null, null, null, 115L, 3L);
+                userId, LedgerOperationType.DAILY_REWARD, 15L, null, null, null, java.math.BigDecimal.valueOf(115), 3L);
         verify(economyService).recordDiamondOperation(
-                userId, LedgerOperationType.DAILY_REWARD, 1L, 115L, 3L
+                userId, LedgerOperationType.DAILY_REWARD, 1L, java.math.BigDecimal.valueOf(115), 3L
         );
     }
 
@@ -160,7 +161,7 @@ class DailyRewardServiceTest {
         assertEquals(0L, response.grantedDiamonds());
         assertEquals(2L, response.balance().diamonds());
         verify(economyService, never()).creditDiamonds(any(), any(Long.class));
-        verify(economyService, never()).recordDiamondOperation(any(), any(), any(Long.class), any(Long.class), any(Long.class));
+        verify(economyService, never()).recordDiamondOperation(any(), any(), any(Long.class), any(java.math.BigDecimal.class), any(Long.class));
     }
 
     @Test
@@ -174,7 +175,7 @@ class DailyRewardServiceTest {
         assertEquals(3L, response.balance().diamonds());
         verify(economyService, never()).creditCredits(any(), any(Long.class));
         verify(economyService, never()).recordCurrencyOperation(
-                any(), any(), any(Long.class), any(), any(), any(), any(Long.class), any(Long.class));
+                any(), any(), any(Long.class), any(), any(), any(), any(java.math.BigDecimal.class), any(Long.class));
     }
 
     @Test

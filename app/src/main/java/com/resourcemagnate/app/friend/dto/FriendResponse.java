@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 @Data
 @Builder
@@ -18,6 +19,6 @@ public class FriendResponse {
     private String status;
     private String displayName;
     private String email;
-    private Long score;
+    private BigDecimal score;
     private Integer rank;
 }

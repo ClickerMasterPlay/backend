@@ -29,6 +29,7 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.resourcemagnate.app.DecimalAssertions.*;
 
 @SpringBootTest
 class TwoCurrencyEconomyIntegrationTest {
