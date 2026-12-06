@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -61,16 +60,8 @@ public class LeaderboardScoreWriter {
                 LeaderboardService.REDIS_KEY, userId.toString(), breakdown.score()
         );
 
-        CurrentLeaderboard current = currentLeaderboardRepository.findByUserId(userId)
-                .orElse(new CurrentLeaderboard());
-
-        current.setUserId(userId);
-        current.setScore(breakdown.score());
-        current.setCredits(breakdown.credits());
-        current.setDiamonds(breakdown.diamonds());
-        current.setClickPower(breakdown.clickPower());
-        current.setUpdatedAt(Instant.now());
-        currentLeaderboardRepository.save(current);
+        currentLeaderboardRepository.upsert(userId, breakdown.score(), null,
+                breakdown.credits(), breakdown.diamonds(), breakdown.clickPower());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -110,26 +101,17 @@ public class LeaderboardScoreWriter {
         redisTemplate.delete(stagingKey);
 
         Set<ZSetOperations.TypedTuple<String>> tuples = new HashSet<>();
-        List<CurrentLeaderboard> rows = new ArrayList<>(scoredUsers.size());
         for (int i = 0; i < scoredUsers.size(); i++) {
             ScoredUser su = scoredUsers.get(i);
             tuples.add(ZSetOperations.TypedTuple.of(
                     su.userId().toString(), (double) su.score()
             ));
 
-            CurrentLeaderboard cl = new CurrentLeaderboard();
-            cl.setUserId(su.userId());
-            cl.setScore(su.score());
-            cl.setRank(i + 1);
-            cl.setCredits(su.breakdown().credits());
-            cl.setDiamonds(su.breakdown().diamonds());
-            cl.setClickPower(su.breakdown().clickPower());
-            cl.setUpdatedAt(Instant.now());
-            rows.add(cl);
+            currentLeaderboardRepository.upsert(su.userId(), su.score(), i + 1,
+                    su.breakdown().credits(), su.breakdown().diamonds(), su.breakdown().clickPower());
         }
 
         redisTemplate.opsForZSet().add(stagingKey, tuples);
-        currentLeaderboardRepository.saveAll(rows);
 
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(

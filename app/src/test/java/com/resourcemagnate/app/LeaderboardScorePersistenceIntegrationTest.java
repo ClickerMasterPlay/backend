@@ -14,8 +14,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.UUID;
+import java.math.BigDecimal;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static com.resourcemagnate.app.DecimalAssertions.*;
@@ -38,6 +41,7 @@ class LeaderboardScorePersistenceIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private JdbcTemplate jdbc;
 
     private UUID userId;
 
@@ -125,5 +129,88 @@ class LeaderboardScorePersistenceIntegrationTest {
         assertEquals(7L, currentLeaderboardRepository.findByUserId(userId).orElseThrow().getDiamonds());
         assertEquals(1215.0, redisTemplate.opsForZSet().score(
                 LeaderboardService.REDIS_KEY, userId.toString()));
+    }
+
+    private void playerWithFractionalCredits() {
+        userId = authService.createGuest().getUserId();
+        var progress = progressRepository.findByUserId(userId).orElseThrow();
+        progress.setCredits(new BigDecimal("12.75"));
+        progress.setDiamonds(3L);
+        progress.setClickPower(2.5);
+        progressRepository.saveAndFlush(progress);
+    }
+
+    private void assertSingleUpdatedRow() {
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM current_leaderboard WHERE user_id = ?", Integer.class, userId));
+        var row = currentLeaderboardRepository.findByUserId(userId).orElseThrow();
+        assertEquals("12.75", row.getCredits());
+        assertEquals(3L, row.getDiamonds());
+        assertEquals(2.5, row.getClickPower());
+        assertEquals(342L, row.getScore()); // 12 + 3*100 + 2.5*10 + 1*5
+        assertNotNull(row.getUpdatedAt());
+        assertEquals(342.0, redisTemplate.opsForZSet().score(LeaderboardService.REDIS_KEY, userId.toString()));
+    }
+
+    @Test
+    void repeatedRefreshUpdatesExistingRowWithoutResettingItsRankOrFractionalCredits() {
+        playerWithFractionalCredits();
+        jdbc.update("""
+                INSERT INTO current_leaderboard (user_id,score,rank,credits,diamonds,click_power)
+                VALUES (?,15,7,0,0,1.0)
+                """, userId);
+        leaderboardService.updatePlayerScore(userId);
+        leaderboardService.updatePlayerScore(userId);
+        assertSingleUpdatedRow();
+        assertEquals(7, currentLeaderboardRepository.findByUserId(userId).orElseThrow().getRank());
+    }
+
+    private void concurrently(Runnable first, Runnable second) throws Exception {
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Void> a = () -> {
+                ready.countDown();
+                assertTrue(start.await(15, TimeUnit.SECONDS));
+                first.run();
+                return null;
+            };
+            Callable<Void> b = () -> {
+                ready.countDown();
+                assertTrue(start.await(15, TimeUnit.SECONDS));
+                second.run();
+                return null;
+            };
+            var x = executor.submit(a);
+            var y = executor.submit(b);
+            assertTrue(ready.await(15, TimeUnit.SECONDS));
+            start.countDown();
+            x.get(20, TimeUnit.SECONDS);
+            y.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void simultaneousFirstAndRepeatedRefreshesNeverInsertDuplicatePrimaryKeys() throws Exception {
+        playerWithFractionalCredits();
+        jdbc.update("DELETE FROM current_leaderboard WHERE user_id = ?", userId);
+        Runnable refresh = () -> leaderboardService.updatePlayerScore(userId);
+        concurrently(refresh, refresh); // both initially see no materialized row
+        assertSingleUpdatedRow();
+        concurrently(refresh, refresh); // now the row already exists
+        assertSingleUpdatedRow();
+    }
+
+    @Test
+    void singlePlayerRefreshCanRaceWithFullRefreshWithoutDuplicateRows() throws Exception {
+        playerWithFractionalCredits();
+        jdbc.update("DELETE FROM current_leaderboard WHERE user_id = ?", userId);
+        concurrently(() -> leaderboardService.updatePlayerScore(userId),
+                () -> leaderboardService.refreshFullLeaderboard());
+        assertSingleUpdatedRow();
+        assertNotNull(currentLeaderboardRepository.findByUserId(userId).orElseThrow().getRank());
+        // The global refresh must use the same upsert path when rows already exist.
+        leaderboardService.refreshFullLeaderboard();
+        assertSingleUpdatedRow();
     }
 }
