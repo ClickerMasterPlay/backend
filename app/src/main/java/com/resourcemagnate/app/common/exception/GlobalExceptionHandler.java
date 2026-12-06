@@ -54,7 +54,7 @@ public class GlobalExceptionHandler {
                     HttpStatus.FORBIDDEN;
             case "USER_NOT_FOUND", "PROGRESS_NOT_FOUND", "PRODUCT_NOT_FOUND",
                     "MACHINE_NOT_OWNED", "TOOL_NOT_OWNED", "CHALLENGE_NOT_FOUND",
-                    "INVITATION_NOT_FOUND" ->
+                    "INVITATION_NOT_FOUND", "CITY_BUILDING_NOT_FOUND" ->
                     HttpStatus.NOT_FOUND;
             case "RATE_LIMIT_EXCEEDED" ->
                     HttpStatus.TOO_MANY_REQUESTS;
