@@ -6,5 +6,7 @@ public enum LedgerOperationType {
     OFFLINE_REWARD,
     CHALLENGE_REWARD,
     DAILY_REWARD,
-    DEPOSIT
+    DEPOSIT,
+    CITY_BUILD,
+    CITY_INCOME
 }

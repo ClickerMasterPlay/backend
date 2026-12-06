@@ -39,6 +39,10 @@ public class LedgerEntry {
     @Column(name = "purchase_id")
     private UUID purchaseId;
 
+    /** Shared audit ID for a city build or collection, not a shop purchase FK. */
+    @Column(name = "city_operation_id")
+    private UUID cityOperationId;
+
     @Column(name = "diamond_amount", nullable = false)
     private Long diamondAmount = 0L;
 
